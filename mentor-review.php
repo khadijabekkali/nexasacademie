@@ -92,11 +92,11 @@ $pendingCount = (int) db()->query('SELECT COUNT(*) FROM submissions WHERE status
       </span>
     </a>
     <nav class="nav-links">
-      <a href="dashboard.php" data-i18n="side_dashboard">Tableau de bord</a>
-      <a href="mentor-review.php" class="active" data-i18n="nav_courses">Cours</a>
-      <a href="#" data-i18n="side_students">Étudiants</a>
-      <a href="#" data-i18n="side_tasks">Tâches</a>
-      <a href="#" data-i18n="side_messages">Messages</a>
+      <a href="admin.php" data-i18n="side_dashboard">Tableau de bord</a>
+      <a href="admin.php" data-i18n="nav_courses">Cours</a>
+      <a href="admin-students.php" data-i18n="side_students">Étudiants</a>
+      <a href="mentor-review.php" class="active" data-i18n="side_tasks">Tâches</a>
+      <a href="admin-messages.php" data-i18n="side_messages">Messages</a>
     </nav>
     <div class="nav-actions">
       <button class="theme-toggle" type="button" aria-label="Toggle theme">
@@ -115,8 +115,7 @@ $pendingCount = (int) db()->query('SELECT COUNT(*) FROM submissions WHERE status
           <button data-lang="ar">العربية</button>
         </div>
       </div>
-      <button class="nav-icon-btn"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg></button>
-      <button class="nav-icon-btn"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 8a6 6 0 1 1 12 0c0 4 1.5 5.5 1.5 5.5H4.5S6 12 6 8Z"/><path d="M9.5 17a2.5 2.5 0 0 0 5 0"/></svg></button>
+      <?php include __DIR__ . '/includes/notif-bell.php'; ?>
       <div class="user-chip"><div class="avatar"><?= htmlspecialchars($currentInitials) ?></div><?= htmlspecialchars($currentUser['name']) ?></div>
     </div>
   </div>
@@ -203,5 +202,6 @@ $pendingCount = (int) db()->query('SELECT COUNT(*) FROM submissions WHERE status
 <script src="js/translations.js"></script>
 <script src="js/i18n.js"></script>
 <script src="js/main.js"></script>
+<script src="js/notifications.js"></script>
 </body>
 </html>

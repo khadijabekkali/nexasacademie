@@ -59,7 +59,7 @@ $adminRoleLabel = 'Administrateur / Mentor';
         <span id="sideVerifBadge" style="display:inline-flex; align-items:center; justify-content:center; min-width:19px; height:19px; padding:0 5px; border-radius:99px; background:var(--red); color:#fff; font-size:10.5px; font-weight:700;">0</span>
       </a>
       <a href="#" data-section="announcements"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 5H4a1 1 0 0 0-1 1v13l4-3h13a1 1 0 0 0 1-1V9"/><path d="M14 2h7v7M21 2l-9 9"/></svg><span>Annonces</span></a>
-      <a href="#" data-section="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg><span>Paramètres</span></a>
+      <a href="settings.php"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg><span>Paramètres</span></a>
     </nav>
     <div style="margin-top:auto; display:flex; flex-direction:column; gap:10px;">
       <div class="sidebar-profile">
@@ -223,7 +223,7 @@ $adminRoleLabel = 'Administrateur / Mentor';
       <!-- ===== ANNOUNCEMENTS ===== -->
       <section class="admin-section" id="section-announcements">
         <h2 style="font-size:22px; margin-bottom:6px;">Annonces</h2>
-        <p style="font-size:13.5px; margin-bottom:24px;">Publiez une annonce globale ou pour un cours précis. Les étudiants la voient sur leur tableau de bord.</p>
+        <p style="font-size:13.5px; margin-bottom:24px;">Publiez une annonce globale ou pour un cours précis. Les étudiants la voient sur leur tableau de bord et sur la page dédiée « Annonces ».</p>
 
         <div class="card card-pad" style="max-width:600px; margin-bottom:22px;">
           <form id="announcementForm">
@@ -232,7 +232,10 @@ $adminRoleLabel = 'Administrateur / Mentor';
               <select id="annCourse"><option value="">— Toute la plateforme —</option></select>
             </div>
             <div class="field"><label>Message</label><textarea id="annBody" rows="3" required></textarea></div>
-            <button type="submit" class="btn btn-gold">Publier l'annonce</button>
+            <div class="field"><label>Statut</label>
+              <select id="annStatus"><option value="published">Publier immédiatement</option><option value="draft">Enregistrer en brouillon</option></select>
+            </div>
+            <button type="submit" class="btn btn-gold">Enregistrer l'annonce</button>
           </form>
         </div>
 
@@ -281,38 +284,6 @@ $adminRoleLabel = 'Administrateur / Mentor';
         </div>
 
         <div id="verifList"></div>
-      </section>
-
-      <!-- ===== SETTINGS ===== -->
-      <section class="admin-section" id="section-settings">
-        <h2 style="font-size:22px; margin-bottom:6px;">Paramètres de la plateforme</h2>
-        <p style="font-size:13.5px; margin-bottom:24px;">Configuration générale de Nexas Académie.</p>
-
-        <div class="card card-pad" style="max-width:520px;">
-          <div class="field">
-            <label>Nom de la plateforme</label>
-            <input type="text" value="Nexas Académie">
-          </div>
-          <div class="field">
-            <label>E-mail de contact</label>
-            <input type="email" value="hello@nexasacademie.com">
-          </div>
-          <div class="field">
-            <label>Fuseau horaire</label>
-            <select>
-              <option>Africa/Casablanca (GMT+1)</option>
-              <option>Europe/Paris (GMT+1)</option>
-              <option>UTC</option>
-            </select>
-          </div>
-          <div class="checkbox-row" style="margin-top:6px;">
-            <label><input type="checkbox" checked> Autoriser les nouvelles inscriptions</label>
-          </div>
-          <div class="checkbox-row">
-            <label><input type="checkbox" checked> Exiger la vérification d'e-mail</label>
-          </div>
-          <button class="btn btn-gold mt-16" onclick="document.getElementById('adminToast').querySelector('span').textContent='Paramètres enregistrés ✓'; document.getElementById('adminToast').classList.add('show'); setTimeout(()=>document.getElementById('adminToast').classList.remove('show'),2600);">Enregistrer les modifications</button>
-        </div>
       </section>
 
     </div>

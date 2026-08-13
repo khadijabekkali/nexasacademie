@@ -44,9 +44,9 @@ $upcomingStmt->execute([$currentUser['id'], $currentUser['id']]);
 $upcoming = $upcomingStmt->fetchAll();
 
 $annStmt = $pdo->prepare(
-    '(SELECT title, body, created_at FROM announcements WHERE course_id IS NULL)
+    '(SELECT title, body, created_at FROM announcements WHERE course_id IS NULL AND status = "published")
      UNION
-     (SELECT title, body, created_at FROM announcements WHERE course_id IN (SELECT course_id FROM enrollments WHERE user_id = ?))
+     (SELECT title, body, created_at FROM announcements WHERE course_id IN (SELECT course_id FROM enrollments WHERE user_id = ?) AND status = "published")
      ORDER BY created_at DESC LIMIT 3'
 );
 $annStmt->execute([$currentUser['id']]);

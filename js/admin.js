@@ -387,11 +387,14 @@
       <div class="verify-card">
         <div class="v-icon" style="background:rgba(242,169,59,.14); color:var(--gold);"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 5H4a1 1 0 0 0-1 1v13l4-3h13a1 1 0 0 0 1-1V9"/><path d="M14 2h7v7M21 2l-9 9"/></svg></div>
         <div class="grow">
-          <h5>${esc(a.title)}</h5>
+          <h5>${esc(a.title)} ${a.status === 'draft' ? '<span class="badge badge-mid">Brouillon</span>' : ''}</h5>
           <p>${esc(a.body)}</p>
           <div class="meta"><span>${esc(a.course_title || 'Toute la plateforme')}</span><span>·</span><span>${esc(a.created_at)}</span></div>
         </div>
         <div class="verify-actions">
+          <button class="btn-approve" onclick="AdminPanel.toggleAnnouncementStatus(${a.id}, '${a.status}')">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6 9 17l-5-5"/></svg>${a.status === 'draft' ? 'Publier' : 'Dépublier'}
+          </button>
           <button class="btn-reject" onclick="AdminPanel.deleteAnnouncement(${a.id})">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M18 6 6 18M6 6l12 12"/></svg>Supprimer
           </button>
@@ -405,12 +408,13 @@
     fd.append('action', 'create');
     fd.append('title', document.getElementById('annTitle').value.trim());
     fd.append('body', document.getElementById('annBody').value.trim());
+    fd.append('status', document.getElementById('annStatus').value);
     const courseId = document.getElementById('annCourse').value;
     if (courseId) fd.append('course_id', courseId);
     const data = await api('api/announcements.php', { method: 'POST', body: fd });
     if (data.ok) {
       document.getElementById('announcementForm').reset();
-      showToast('Annonce publiée ✓');
+      showToast('Annonce enregistrée ✓');
       await loadAnnouncements();
     } else {
       showToast(data.error || 'Une erreur est survenue.');
@@ -424,6 +428,15 @@
     fd.append('id', id);
     const data = await api('api/announcements.php', { method: 'POST', body: fd });
     if (data.ok) { showToast('Annonce supprimée ✓'); await loadAnnouncements(); }
+    else showToast(data.error || 'Une erreur est survenue.');
+  }
+
+  async function toggleAnnouncementStatus(id, currentStatus) {
+    const fd = new FormData();
+    fd.append('action', 'publish'); fd.append('id', id);
+    fd.append('status', currentStatus === 'draft' ? 'published' : 'draft');
+    const data = await api('api/announcements.php', { method: 'POST', body: fd });
+    if (data.ok) { showToast('Statut mis à jour ✓'); await loadAnnouncements(); }
     else showToast(data.error || 'Une erreur est survenue.');
   }
 
@@ -658,7 +671,7 @@
     openUserModal, closeUserModal, editUser: openUserModal, deleteUser,
     openCourseModal, closeCourseModal, editCourse: openCourseModal, deleteCourse,
     openCategoryModal, closeCategoryModal, renameCategory, deleteCategory,
-    deleteAnnouncement,
+    deleteAnnouncement, toggleAnnouncementStatus,
     actOnVerif, setVerifFilter, showSection,
     reviewPayment, setPaymentFilter
   };
