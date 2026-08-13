@@ -1,0 +1,370 @@
+// ===== Nexas Académie — Course builder (modules → lessons → video/subtitles/resources) =====
+(function () {
+  const COURSE_ID = window.NEXAS_COURSE_ID;
+  const SUB_LANGS = { en: 'English', fr: 'Français', ar: 'العربية' };
+  let modules = [];
+  let lessonsByModule = {};
+  let currentLessonId = null;
+  let currentVideoId = null;
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  }
+
+  function showToast(msg) {
+    const t = document.getElementById('adminToast');
+    if (!t) return;
+    t.querySelector('span').textContent = msg;
+    t.classList.add('show');
+    clearTimeout(showToast._timer);
+    showToast._timer = setTimeout(() => t.classList.remove('show'), 2600);
+  }
+
+  async function api(url, opts) {
+    const res = await fetch(url, opts);
+    let data;
+    try { data = await res.json(); } catch (e) { data = { ok: false, error: 'Réponse serveur invalide.' }; }
+    if (!res.ok && !data.error) data.error = 'Erreur ' + res.status;
+    return data;
+  }
+
+  function humanSize(bytes) {
+    if (!bytes) return '—';
+    const units = ['o', 'Ko', 'Mo', 'Go'];
+    let i = 0, size = Number(bytes);
+    while (size >= 1024 && i < units.length - 1) { size /= 1024; i++; }
+    return size.toFixed(1) + ' ' + units[i];
+  }
+
+  // ---------- Modules & lessons tree ----------
+  async function loadModules() {
+    const data = await api('api/modules.php?course_id=' + COURSE_ID);
+    if (data.ok) modules = data.modules;
+    await Promise.all(modules.map(async m => {
+      const ld = await api('api/lessons.php?module_id=' + m.id);
+      lessonsByModule[m.id] = ld.ok ? ld.lessons : [];
+    }));
+    renderModules();
+  }
+
+  function renderModules() {
+    const el = document.getElementById('modulesList');
+    if (!el) return;
+    el.innerHTML = modules.map((m, idx) => `
+      <div class="cb-module">
+        <div class="cb-module-head">
+          <button class="cb-mini-btn" onclick="CourseBuilder.reorderModule(${m.id}, 'up')" ${idx === 0 ? 'disabled' : ''} aria-label="Monter"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m18 15-6-6-6 6"/></svg></button>
+          <button class="cb-mini-btn" onclick="CourseBuilder.reorderModule(${m.id}, 'down')" ${idx === modules.length - 1 ? 'disabled' : ''} aria-label="Descendre"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg></button>
+          <h4>${esc(m.title)} <span class="text-low" style="font-weight:400; font-size:12px;">(${m.lesson_count} leçon${m.lesson_count > 1 ? 's' : ''})</span></h4>
+          <button class="cb-mini-btn" onclick="CourseBuilder.renameModule(${m.id}, '${esc(m.title).replace(/'/g, "\\'")}')" aria-label="Renommer"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>
+          <button class="cb-mini-btn" onclick="CourseBuilder.deleteModule(${m.id})" aria-label="Supprimer"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m3 0-1 14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2L4 6"/></svg></button>
+        </div>
+        <div class="cb-lessons">
+          ${(lessonsByModule[m.id] || []).map((l, li) => `
+            <div class="cb-lesson">
+              <button class="cb-mini-btn" onclick="CourseBuilder.reorderLesson(${l.id}, ${m.id}, 'up')" ${li === 0 ? 'disabled' : ''} aria-label="Monter"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m18 15-6-6-6 6"/></svg></button>
+              <button class="cb-mini-btn" onclick="CourseBuilder.reorderLesson(${l.id}, ${m.id}, 'down')" ${li === (lessonsByModule[m.id] || []).length - 1 ? 'disabled' : ''} aria-label="Descendre"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg></button>
+              <span class="title">${esc(l.title)}</span>
+              ${l.has_video ? '<span title="Vidéo présente">🎬</span>' : ''}
+              ${l.resource_count > 0 ? `<span title="${l.resource_count} ressource(s)">📎${l.resource_count}</span>` : ''}
+              <span class="status-pill ${l.status === 'published' ? 'published' : 'draft'}" style="font-size:10.5px;">${l.status === 'published' ? 'Publié' : 'Brouillon'}</span>
+              <button class="cb-mini-btn" onclick="CourseBuilder.openLesson(${l.id})" aria-label="Modifier"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>
+              <button class="cb-mini-btn" onclick="CourseBuilder.deleteLesson(${l.id}, ${m.id})" aria-label="Supprimer"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m3 0-1 14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2L4 6"/></svg></button>
+            </div>
+          `).join('') || '<p class="text-low" style="font-size:12.5px; padding:6px 8px;">Aucune leçon.</p>'}
+          <button class="btn btn-ghost btn-sm mt-8" onclick="CourseBuilder.addLesson(${m.id})">+ Ajouter une leçon</button>
+        </div>
+      </div>
+    `).join('') || '<div class="empty-state"><p>Aucun module. Créez-en un pour commencer.</p></div>';
+  }
+
+  async function addModule() {
+    const title = prompt('Titre du nouveau module :');
+    if (!title) return;
+    const fd = new FormData();
+    fd.append('action', 'create');
+    fd.append('course_id', COURSE_ID);
+    fd.append('title', title);
+    const data = await api('api/modules.php', { method: 'POST', body: fd });
+    if (data.ok) { showToast('Module ajouté ✓'); await loadModules(); }
+    else showToast(data.error || 'Erreur');
+  }
+
+  async function renameModule(id, oldTitle) {
+    const title = prompt('Nouveau titre du module :', oldTitle);
+    if (!title || title === oldTitle) return;
+    const fd = new FormData();
+    fd.append('action', 'rename'); fd.append('id', id); fd.append('title', title);
+    const data = await api('api/modules.php', { method: 'POST', body: fd });
+    if (data.ok) { showToast('Module renommé ✓'); await loadModules(); }
+    else showToast(data.error || 'Erreur');
+  }
+
+  async function deleteModule(id) {
+    if (!confirm('Supprimer ce module et toutes ses leçons ?')) return;
+    const fd = new FormData();
+    fd.append('action', 'delete'); fd.append('id', id);
+    const data = await api('api/modules.php', { method: 'POST', body: fd });
+    if (data.ok) { showToast('Module supprimé ✓'); await loadModules(); }
+    else showToast(data.error || 'Erreur');
+  }
+
+  async function reorderModule(id, direction) {
+    const fd = new FormData();
+    fd.append('action', 'reorder'); fd.append('id', id); fd.append('direction', direction);
+    await api('api/modules.php', { method: 'POST', body: fd });
+    await loadModules();
+  }
+
+  async function addLesson(moduleId) {
+    const title = prompt('Titre de la nouvelle leçon :');
+    if (!title) return;
+    const fd = new FormData();
+    fd.append('action', 'create'); fd.append('module_id', moduleId); fd.append('title', title); fd.append('status', 'draft');
+    const data = await api('api/lessons.php', { method: 'POST', body: fd });
+    if (data.ok) { showToast('Leçon ajoutée ✓'); await loadModules(); }
+    else showToast(data.error || 'Erreur');
+  }
+
+  async function deleteLesson(id, moduleId) {
+    if (!confirm('Supprimer cette leçon (vidéo, sous-titres et ressources associées seront aussi supprimés) ?')) return;
+    const fd = new FormData();
+    fd.append('action', 'delete'); fd.append('id', id);
+    const data = await api('api/lessons.php', { method: 'POST', body: fd });
+    if (data.ok) { showToast('Leçon supprimée ✓'); await loadModules(); }
+    else showToast(data.error || 'Erreur');
+  }
+
+  async function reorderLesson(id, moduleId, direction) {
+    const fd = new FormData();
+    fd.append('action', 'reorder'); fd.append('id', id); fd.append('direction', direction);
+    await api('api/lessons.php', { method: 'POST', body: fd });
+    await loadModules();
+  }
+
+  // ---------- Lesson editor modal ----------
+  async function openLesson(id) {
+    currentLessonId = id;
+    const data = await api('api/lessons.php?id=' + id);
+    if (!data.ok) { showToast(data.error || 'Erreur'); return; }
+    const l = data.lesson;
+    document.getElementById('lessonModalTitle').textContent = 'Leçon — ' + l.title;
+    document.getElementById('lessonId').value = l.id;
+    document.getElementById('lessonModuleId').value = l.module_id;
+    document.getElementById('lessonTitle').value = l.title;
+    document.getElementById('lessonContent').value = l.content || '';
+    document.getElementById('lessonDuration').value = l.duration_minutes || '';
+    document.getElementById('lessonStatus').value = l.status;
+
+    currentVideoId = l.video_id || null;
+    renderVideoInfo(l);
+    renderSubtitles(data.subtitles, l.video_id);
+    renderLessonResources(data.resources);
+
+    document.getElementById('lessonModal').classList.add('open');
+  }
+  function closeLessonModal() { document.getElementById('lessonModal').classList.remove('open'); currentLessonId = null; }
+
+  function renderVideoInfo(l) {
+    const el = document.getElementById('lessonVideoInfo');
+    if (l.video_id) {
+      el.innerHTML = `
+        <div class="upload-row">
+          <span>🎬</span>
+          <div class="grow"><strong>${esc(l.video_name || 'video')}</strong><br><span class="text-low">${humanSize(l.video_size)}</span></div>
+          <a class="btn btn-ghost btn-sm" href="files/serve.php?type=video&id=${l.video_id}" target="_blank">Aperçu</a>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="CourseBuilder.deleteVideo()">Supprimer</button>
+        </div>`;
+    } else {
+      el.innerHTML = `<p class="text-low" style="font-size:12.5px;">Aucune vidéo téléversée pour cette leçon.</p>`;
+    }
+    document.getElementById('subtitlesBlock').style.opacity = l.video_id ? '1' : '.45';
+  }
+
+  function renderSubtitles(subs, videoId) {
+    const el = document.getElementById('subtitlesList');
+    if (!videoId) {
+      el.innerHTML = `<p class="text-low" style="font-size:12.5px;">Téléversez d'abord une vidéo pour pouvoir ajouter des sous-titres.</p>`;
+      return;
+    }
+    const byLang = {};
+    (subs || []).forEach(s => { byLang[s.language] = s; });
+    el.innerHTML = Object.keys(SUB_LANGS).map(code => {
+      const s = byLang[code];
+      return `
+        <div class="sub-lang-row">
+          <strong style="width:90px;">${SUB_LANGS[code]}</strong>
+          ${s
+            ? `<span class="grow">${esc(s.original_name)}</span>
+               <a class="btn btn-ghost btn-sm" href="files/serve.php?type=subtitle&id=${s.id}" target="_blank">Voir</a>
+               <button type="button" class="btn btn-ghost btn-sm" onclick="CourseBuilder.deleteSubtitle(${s.id})">Supprimer</button>`
+            : `<input type="file" accept=".srt,.vtt" id="sub-input-${code}" style="flex:1;">
+               <button type="button" class="btn btn-ghost btn-sm" onclick="CourseBuilder.uploadSubtitle('${code}')">Téléverser</button>`}
+        </div>`;
+    }).join('');
+  }
+
+  const resourceById = {};
+
+  function renderLessonResources(resources) {
+    const el = document.getElementById('lessonResourceList');
+    (resources || []).forEach(r => { resourceById[r.id] = r; });
+    el.innerHTML = (resources || []).map(r => `
+      <div class="upload-row">
+        <span>📎</span>
+        <div class="grow"><strong>${esc(r.title)}</strong><br><span class="text-low">${esc(r.original_name)} · ${humanSize(r.file_size)} · ${r.status === 'hidden' ? 'Masquée' : 'Visible'}</span></div>
+        <a class="btn btn-ghost btn-sm" href="files/serve.php?type=resource&id=${r.id}" target="_blank">Voir</a>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="CourseBuilder.toggleResourceVisibility(${r.id}, true)">${r.status === 'hidden' ? 'Rendre visible' : 'Masquer'}</button>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="CourseBuilder.deleteResource(${r.id}, true)">Supprimer</button>
+      </div>`).join('') || `<p class="text-low" style="font-size:12.5px;">Aucune ressource.</p>`;
+  }
+
+  async function saveLesson(e) {
+    e.preventDefault();
+    const fd = new FormData();
+    fd.append('action', 'update');
+    fd.append('id', document.getElementById('lessonId').value);
+    fd.append('title', document.getElementById('lessonTitle').value.trim());
+    fd.append('content', document.getElementById('lessonContent').value.trim());
+    fd.append('duration_minutes', document.getElementById('lessonDuration').value);
+    fd.append('status', document.getElementById('lessonStatus').value);
+    const data = await api('api/lessons.php', { method: 'POST', body: fd });
+    if (data.ok) { showToast('Leçon enregistrée ✓'); await loadModules(); }
+    else showToast(data.error || 'Erreur');
+  }
+
+  async function uploadVideo(e) {
+    e.preventDefault();
+    const file = document.getElementById('videoFile').files[0];
+    if (!file) { showToast('Choisissez un fichier vidéo.'); return; }
+    const fd = new FormData();
+    fd.append('action', 'upload'); fd.append('lesson_id', currentLessonId); fd.append('file', file);
+    showToast('Téléversement en cours…');
+    const data = await api('api/lesson-video.php', { method: 'POST', body: fd });
+    if (data.ok) { showToast('Vidéo téléversée ✓'); await openLesson(currentLessonId); await loadModules(); }
+    else showToast(data.error || 'Erreur');
+  }
+
+  async function deleteVideo() {
+    if (!confirm('Supprimer la vidéo (et ses sous-titres) de cette leçon ?')) return;
+    const fd = new FormData();
+    fd.append('action', 'delete'); fd.append('lesson_id', currentLessonId);
+    const data = await api('api/lesson-video.php', { method: 'POST', body: fd });
+    if (data.ok) { showToast('Vidéo supprimée ✓'); await openLesson(currentLessonId); await loadModules(); }
+    else showToast(data.error || 'Erreur');
+  }
+
+  async function uploadSubtitle(lang) {
+    const input = document.getElementById('sub-input-' + lang);
+    const file = input && input.files[0];
+    if (!file) { showToast('Choisissez un fichier .srt ou .vtt.'); return; }
+    if (!currentVideoId) { showToast('Téléversez d\'abord une vidéo.'); return; }
+    const fd = new FormData();
+    fd.append('action', 'upload'); fd.append('video_id', currentVideoId); fd.append('language', lang); fd.append('file', file);
+    const data = await api('api/subtitles.php', { method: 'POST', body: fd });
+    if (data.ok) { showToast('Sous-titres ajoutés ✓'); await openLesson(currentLessonId); }
+    else showToast(data.error || 'Erreur');
+  }
+
+  async function deleteSubtitle(id) {
+    if (!confirm('Supprimer ces sous-titres ?')) return;
+    const fd = new FormData();
+    fd.append('action', 'delete'); fd.append('id', id);
+    const data = await api('api/subtitles.php', { method: 'POST', body: fd });
+    if (data.ok) { showToast('Sous-titres supprimés ✓'); await openLesson(currentLessonId); }
+    else showToast(data.error || 'Erreur');
+  }
+
+  async function uploadLessonResource(e) {
+    e.preventDefault();
+    const file = document.getElementById('lResFile').files[0];
+    const title = document.getElementById('lResTitle').value.trim();
+    if (!file || !title) { showToast('Titre et fichier requis.'); return; }
+    const fd = new FormData();
+    fd.append('action', 'upload'); fd.append('course_id', COURSE_ID); fd.append('lesson_id', currentLessonId);
+    fd.append('title', title); fd.append('file', file);
+    const data = await api('api/resources.php', { method: 'POST', body: fd });
+    if (data.ok) {
+      showToast('Ressource ajoutée ✓');
+      document.getElementById('lessonResourceForm').reset();
+      await openLesson(currentLessonId);
+      await loadModules();
+    } else showToast(data.error || 'Erreur');
+  }
+
+  async function deleteResource(id, isLessonScoped) {
+    if (!confirm('Supprimer cette ressource ?')) return;
+    const fd = new FormData();
+    fd.append('action', 'delete'); fd.append('id', id);
+    const data = await api('api/resources.php', { method: 'POST', body: fd });
+    if (data.ok) {
+      showToast('Ressource supprimée ✓');
+      if (isLessonScoped) { await openLesson(currentLessonId); await loadModules(); }
+      else await loadCourseResources();
+    } else showToast(data.error || 'Erreur');
+  }
+
+  // ---------- Course-level resources ----------
+  async function loadCourseResources() {
+    const data = await api('api/resources.php?course_id=' + COURSE_ID);
+    const el = document.getElementById('courseResourceList');
+    if (!data.ok || !el) return;
+    const courseOnly = data.resources.filter(r => !r.lesson_id);
+    courseOnly.forEach(r => { resourceById[r.id] = r; });
+    el.innerHTML = courseOnly.map(r => `
+      <div class="upload-row">
+        <span>📎</span>
+        <div class="grow"><strong>${esc(r.title)}</strong><br><span class="text-low">${esc(r.original_name)} · ${humanSize(r.file_size)} · ${r.status === 'hidden' ? 'Masquée' : 'Visible'}</span></div>
+        <a class="btn btn-ghost btn-sm" href="files/serve.php?type=resource&id=${r.id}" target="_blank">Voir</a>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="CourseBuilder.toggleResourceVisibility(${r.id}, false)">${r.status === 'hidden' ? 'Rendre visible' : 'Masquer'}</button>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="CourseBuilder.deleteResource(${r.id}, false)">Supprimer</button>
+      </div>`).join('') || `<p class="text-low" style="font-size:12.5px;">Aucune ressource générale.</p>`;
+  }
+
+  async function toggleResourceVisibility(id, isLessonScoped) {
+    const r = resourceById[id];
+    if (!r) return;
+    const newStatus = r.status === 'hidden' ? 'visible' : 'hidden';
+    const fd = new FormData();
+    fd.append('action', 'update'); fd.append('id', id);
+    fd.append('title', r.title); fd.append('description', r.description || ''); fd.append('status', newStatus);
+    const data = await api('api/resources.php', { method: 'POST', body: fd });
+    if (data.ok) {
+      showToast(newStatus === 'hidden' ? 'Ressource masquée ✓' : 'Ressource visible ✓');
+      if (isLessonScoped) await openLesson(currentLessonId);
+      else await loadCourseResources();
+    } else showToast(data.error || 'Erreur');
+  }
+
+  async function uploadCourseResource(e) {
+    e.preventDefault();
+    const file = document.getElementById('cResFile').files[0];
+    const title = document.getElementById('cResTitle').value.trim();
+    if (!file || !title) { showToast('Titre et fichier requis.'); return; }
+    const fd = new FormData();
+    fd.append('action', 'upload'); fd.append('course_id', COURSE_ID);
+    fd.append('title', title); fd.append('description', document.getElementById('cResDesc').value.trim());
+    fd.append('file', file);
+    const data = await api('api/resources.php', { method: 'POST', body: fd });
+    if (data.ok) { showToast('Ressource ajoutée ✓'); document.getElementById('courseResourceForm').reset(); await loadCourseResources(); }
+    else showToast(data.error || 'Erreur');
+  }
+
+  document.addEventListener('DOMContentLoaded', () => {
+    document.getElementById('lessonForm')?.addEventListener('submit', saveLesson);
+    document.getElementById('videoUploadForm')?.addEventListener('submit', uploadVideo);
+    document.getElementById('lessonResourceForm')?.addEventListener('submit', uploadLessonResource);
+    document.getElementById('courseResourceForm')?.addEventListener('submit', uploadCourseResource);
+    document.querySelectorAll('.modal-overlay').forEach(overlay => {
+      overlay.addEventListener('click', e => { if (e.target === overlay) overlay.classList.remove('open'); });
+    });
+    loadModules();
+    loadCourseResources();
+  });
+
+  window.CourseBuilder = {
+    addModule, renameModule, deleteModule, reorderModule,
+    addLesson, deleteLesson, reorderLesson, openLesson, closeLessonModal,
+    deleteVideo, uploadSubtitle, deleteSubtitle, deleteResource, toggleResourceVisibility
+  };
+})();

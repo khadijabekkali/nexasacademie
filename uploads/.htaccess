@@ -1,0 +1,18 @@
+# Defense in depth: uploaded course files must only ever be reached
+# through files/serve.php, which enforces authentication + enrollment.
+# This blocks direct requests and script execution for Apache deployments.
+# php_flag is only a recognized directive when mod_php is the active PHP
+# handler (it's registered by mod_php itself) — on any Apache setup that
+# runs PHP via CGI/FastCGI/PHP-FPM instead (php_flag is unconditionally
+# rejected there: "Invalid command 'php_flag' ... not included in the
+# server configuration" -> HTTP 500 on every request under uploads/), so
+# it must be gated behind an IfModule check, same as the mod_headers.c
+# check already used in the root .htaccess.
+<IfModule mod_php.c>
+  php_flag engine off
+</IfModule>
+Options -ExecCGI -Indexes -FollowSymLinks
+<FilesMatch "\.(php|php\d|phtml|pht|phar|cgi|pl|py|sh)$">
+Require all denied
+</FilesMatch>
+Require all denied

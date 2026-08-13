@@ -1,0 +1,3 @@
+# schema.sql / migrations contain the default DB credentials and demo
+# password hashes — must never be reachable over HTTP.
+Require all denied
