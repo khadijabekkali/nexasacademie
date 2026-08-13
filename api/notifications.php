@@ -54,6 +54,5 @@ try {
     http_response_code(400);
     echo json_encode(['ok' => false, 'error' => 'Requête invalide.']);
 } catch (PDOException $e) {
-    http_response_code(500);
-    echo json_encode(['ok' => false, 'error' => 'Erreur serveur : ' . $e->getMessage()]);
+    api_error_response($e, 'api/notifications.php');
 }

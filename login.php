@@ -4,7 +4,11 @@ require_once __DIR__ . '/includes/auth.php';
 require_once __DIR__ . '/includes/csrf.php';
 
 if ($existingUser = current_user()) {
-    header('Location: ' . (is_admin_role($existingUser['role']) ? 'admin.php' : 'dashboard.php'));
+    if ($existingUser['must_change_password']) {
+        header('Location: change-password.php');
+    } else {
+        header('Location: ' . (is_admin_role($existingUser['role']) ? 'admin.php' : 'dashboard.php'));
+    }
     exit;
 }
 
@@ -15,6 +19,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } else {
         $result = attempt_login($_POST['email'] ?? '', $_POST['password'] ?? '');
         if ($result['ok']) {
+            if (!empty($result['user']['must_change_password'])) {
+                header('Location: change-password.php');
+                exit;
+            }
             $dest = $result['user']['role'] === 'admin' ? 'admin.php' : 'dashboard.php';
             header('Location: ' . $dest);
             exit;

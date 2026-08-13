@@ -13,6 +13,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!csrf_check_form()) {
         $registerError = 'Session expirée. Merci de réessayer.';
     } else {
+    $ip = $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0';
+    $emailAttempt = trim(strtolower($_POST['email'] ?? ''));
+    $limit = rate_limit_check('register', $ip, $emailAttempt);
+    if ($limit['limited']) {
+        $registerError = "Trop de tentatives d'inscription. Réessayez dans {$limit['wait_minutes']} minute(s).";
+    } else {
+    rate_limit_record('register', $ip, $emailAttempt);
     $pw1 = $_POST['password'] ?? '';
     $pw2 = $_POST['password_confirm'] ?? '';
     if ($pw1 !== $pw2) {
@@ -28,6 +35,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             exit;
         }
         $registerError = $result['error'];
+    }
     }
     }
 }

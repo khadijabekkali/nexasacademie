@@ -96,24 +96,30 @@ ignored by `mod_php`.
 
 ### Web server hardening
 
-On Apache, `.htaccess` (root), `includes/.htaccess`, and `db/.htaccess`
-already block direct access to secrets/config/internal files
-(`.env`, `config.php`, `includes/*.php`, `db/*.sql`, `.git`) and set basic
-security headers. `uploads/.htaccess` does the same for the uploads tree.
+On Apache, `.htaccess` (root), `includes/.htaccess`, `db/.htaccess`, and
+`logs/.htaccess` already block direct access to secrets/config/internal
+files/logs (`.env`, `config.php`, `includes/*.php`, `db/*.sql`,
+`logs/*.log`, `.git`) and set basic security headers plus
+directory-listing denial. `uploads/.htaccess` does the same for the
+uploads tree, in addition to `includes/uploads.php` writing a
+script-execution-denying `.htaccess` into every per-course upload
+subfolder as it's created.
 
 If you're on **nginx** instead, `.htaccess` files are ignored — add the
 equivalent to your server block:
 
 ```nginx
 location ~ ^/(\.env.*|\.user\.ini|\.gitignore|config\.php)$ { deny all; }
-location ~ ^/(includes|db)/ { deny all; }
+location ~ ^/(includes|db|logs)/ { deny all; }
 location ~ /\.git { deny all; }
 location /uploads/ {
     location ~ \.php$ { deny all; }
 }
+autoindex off;
 add_header X-Content-Type-Options "nosniff" always;
 add_header X-Frame-Options "SAMEORIGIN" always;
 add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+add_header Permissions-Policy "geolocation=(), microphone=(), camera=()" always;
 ```
 
 ## Architecture: Admin = the only Mentor
@@ -129,19 +135,41 @@ Upgrading an existing install? Run, in order:
 mysql -u root -p nexas_academie < db/migrations/2026_08_11_lms_upgrade.sql
 mysql -u root -p nexas_academie < db/migrations/2026_08_12_security_notifications.sql
 mysql -u root -p nexas_academie < db/migrations/2026_08_12_contact_messages.sql
+mysql -u root -p nexas_academie < db/migrations/2026_08_13_rate_limiting.sql
+mysql -u root -p nexas_academie < db/migrations/2026_08_13_admin_security.sql
 ```
-All three are additive/idempotent and never touch existing student data. A
+All five are additive/idempotent and never touch existing student data. A
 fresh install just needs `db/schema.sql` — it already includes everything.
 
 ## Demo accounts (seeded by schema.sql)
 
-| Role          | Email                    | Password     |
-|---------------|---------------------------|--------------|
-| Admin / Mentor | admin@nexasacademie.com  | `Admin@2026` |
-| Student        | amine@example.com        | `Nexas@2026` |
-| Student        | yassine@example.com      | `Nexas@2026` |
+`db/schema.sql` seeds a demo Admin and two demo students with generated
+passwords — it never ships a fixed, published password. After running it,
+set the Admin's real password immediately:
+
+```bash
+php -r "echo password_hash('YourNewStrongPassword!', PASSWORD_DEFAULT), PHP_EOL;"
+```
+
+```sql
+UPDATE users SET password_hash = '<hash from above>', must_change_password = 0
+WHERE email = 'admin@nexasacademie.com';
+```
 
 Admin logs in and lands on `admin.php`. Students land on `dashboard.php`.
+
+### Forced password change
+
+Any account with `users.must_change_password = 1` — the seeded Admin, and
+every account the Admin creates via the Users panel (which gets a random
+temp password shown once in the UI) — is redirected to
+`change-password.php` on every request until they set their own password
+there (current password + a new one meeting the strength check in
+`password_strength_error()` in `includes/auth.php`: 10+ characters, upper
++ lower case, a digit, a special character). `attempt_login()` also
+self-heals any account still using a previously-published demo password
+by flagging it the moment that password is used to log in, regardless of
+which migrations an existing install has run.
 
 ## What's wired to the database
 
@@ -149,6 +177,13 @@ Admin logs in and lands on `admin.php`. Students land on `dashboard.php`.
   server-side role checks (`includes/auth.php`) on every admin page and API.
   Session cookies are `HttpOnly` + `SameSite=Lax`, and `Secure` automatically
   once served over HTTPS (`config.php`).
+- **API error handling** (`includes/errors.php`) — every `api/*.php`
+  catch block calls `api_error_response()` instead of echoing
+  `$e->getMessage()`: the full exception (message, file, line, user,
+  IP, URI, stack trace) is written server-side to `logs/php-error.log`
+  (blocked from the browser by `logs/.htaccess`), and the client only
+  ever receives a generic `"Une erreur est survenue. Veuillez réessayer
+  plus tard."` with an appropriate HTTP status code.
 - **CSRF protection** — every state-changing request carries a per-session
   token (`includes/csrf.php`): classic forms embed it as a hidden field
   (`csrf_field()`), and `js/main.js` attaches it as an `X-CSRF-Token` header
@@ -159,6 +194,12 @@ Admin logs in and lands on `admin.php`. Students land on `dashboard.php`.
 - **Login rate-limiting** (`includes/auth.php`) — failed attempts are
   logged per email + IP in `login_attempts`; 5 failures within 15 minutes
   locks further attempts out for 15 minutes.
+- **Register/password-reset rate-limiting** (`includes/auth.php`,
+  `action_attempts` table) — `rate_limit_check()`/`rate_limit_record()`
+  throttle `register.php` (6 attempts/hour per IP+email) and
+  `forgot-password.php` (4 requests/30min per IP+email), the same
+  email-or-IP-window pattern as login rate-limiting, guarding against
+  automated account creation and password-reset email bombing.
 - **Real e-mail verification** — registration sends a signed, single-use,
   24h-expiring token (`email_verifications` table) to a `verify-email.php`
   link that flips `users.email_verified`. The pre-existing admin manual
@@ -248,10 +289,10 @@ Admin logs in and lands on `admin.php`. Students land on `dashboard.php`.
 Everything above is code-complete and tested. What's left is
 environment-specific and can only be done on your actual server/domain:
 
-- [ ] **Change the seeded admin password** (`Admin@2026` is public in this
-      repo/doc) — via `forgot-password.php` once SMTP is live, or directly:
-      `UPDATE users SET password_hash = '...' WHERE email = 'admin@nexasacademie.com';`
-      using a hash from `php -r "echo password_hash('NewPassword', PASSWORD_DEFAULT);"`.
+- [ ] **Set the Admin's real password** before exposing the install to the
+      internet — see "Demo accounts" above. The account is also forced
+      through `change-password.php` on first login as a second line of
+      defense, but don't rely on that alone for a seeded/demo password.
 - [ ] Point DNS at your host and enable HTTPS (required for the session
       cookie's `Secure` flag to activate, and for the `.htaccess` HTTPS
       redirect block to be uncommented).

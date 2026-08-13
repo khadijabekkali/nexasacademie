@@ -59,10 +59,13 @@ try {
             $tempPassword = bin2hex(random_bytes(6));
 
             $stmt = $pdo->prepare(
-                'INSERT INTO users (name, email, password_hash, role, status, avatar_seed) VALUES (?,?,?,?,?,?)'
+                'INSERT INTO users (name, email, password_hash, role, status, avatar_seed, must_change_password) VALUES (?,?,?,?,?,?,1)'
             );
             $stmt->execute([$name, $email, password_hash($tempPassword, PASSWORD_DEFAULT), $dbRole, $status, $seed]);
-            echo json_encode(['ok' => true, 'id' => (int) $pdo->lastInsertId()]);
+            // Returned once, here only — never stored or logged in plaintext.
+            // The account is unusable until the Admin hands this to the new
+            // user, who is forced to replace it on first login.
+            echo json_encode(['ok' => true, 'id' => (int) $pdo->lastInsertId(), 'temp_password' => $tempPassword]);
             exit;
         }
 
@@ -117,6 +120,5 @@ try {
     http_response_code(400);
     echo json_encode(['ok' => false, 'error' => 'Requête invalide.']);
 } catch (PDOException $e) {
-    http_response_code(500);
-    echo json_encode(['ok' => false, 'error' => 'Erreur serveur : ' . $e->getMessage()]);
+    api_error_response($e, 'api/users.php');
 }

@@ -1,0 +1,46 @@
+# Nexas Académie — root web-server hardening (Apache/mod_php or mod_rewrite).
+# nginx ignores .htaccess entirely — see the nginx-equivalent block in SETUP.md.
+
+# ---------------------------------------------------------------------
+# Never serve secrets/config/internal files directly.
+# ---------------------------------------------------------------------
+<FilesMatch "^(\.env(\..*)?|\.user\.ini|\.gitignore|\.gitattributes|config\.php|composer\.(json|lock))$">
+  Require all denied
+</FilesMatch>
+
+# Block any dotfile (.git, .env, .htaccess itself included) as a catch-all,
+# except .well-known (needed for ACME/Let's Encrypt HTTP-01 challenges).
+<FilesMatch "^\.(?!well-known)">
+  Require all denied
+</FilesMatch>
+
+# db/ (schema/migrations, DB credentials in comments) and includes/
+# (internal library files, never meant to be requested directly) also
+# carry their own .htaccess, but deny them here too for defense in depth.
+RedirectMatch 404 ^/(db|includes|logs)(/|$)
+
+# ---------------------------------------------------------------------
+# No directory listing anywhere in the app.
+# ---------------------------------------------------------------------
+Options -Indexes -MultiViews
+
+# ---------------------------------------------------------------------
+# Baseline security headers.
+# ---------------------------------------------------------------------
+<IfModule mod_headers.c>
+  Header always set X-Content-Type-Options "nosniff"
+  Header always set X-Frame-Options "SAMEORIGIN"
+  Header always set Referrer-Policy "strict-origin-when-cross-origin"
+  Header always set Permissions-Policy "geolocation=(), microphone=(), camera=()"
+</IfModule>
+
+# ---------------------------------------------------------------------
+# Force HTTPS — uncomment once DNS + a real TLS certificate are live for
+# the production domain (required for the session cookie's Secure flag
+# in config.php to actually take effect).
+# ---------------------------------------------------------------------
+# <IfModule mod_rewrite.c>
+#   RewriteEngine On
+#   RewriteCond %{HTTPS} off
+#   RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
+# </IfModule>

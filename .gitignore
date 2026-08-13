@@ -1,0 +1,17 @@
+# Secrets — never commit real credentials.
+.env
+.env.*
+!.env.example
+
+# Application logs.
+/logs/*.log
+
+# User-uploaded course content (videos/subtitles/resources/thumbnails) —
+# environment-specific, not source. Keep the directory's own .htaccess
+# and any tracked placeholder, but not real uploads.
+/uploads/courses/
+
+# Editor/OS cruft.
+.DS_Store
+Thumbs.db
+*.swp

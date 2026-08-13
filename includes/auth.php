@@ -93,6 +93,55 @@ function clear_login_attempts(string $email, string $ip): void
     db()->prepare('DELETE FROM login_attempts WHERE email = ? OR ip_address = ?')->execute([$email, $ip]);
 }
 
+// =====================================================================
+// Generic rate limiting (register, forgot-password, ...)
+// Same shape as the login_attempts throttle above, backed by the shared
+// action_attempts table so every rate-limited action goes through one
+// mechanism instead of a one-off table per endpoint.
+// =====================================================================
+
+/** action => [max attempts, window in minutes]. */
+const RATE_LIMIT_RULES = [
+    'register'        => ['max' => 6, 'window_minutes' => 60],
+    'forgot_password' => ['max' => 4, 'window_minutes' => 30],
+];
+
+/**
+ * Checks whether the given action is currently rate-limited for this
+ * email/IP pair. Returns ['limited' => bool, 'wait_minutes' => int].
+ */
+function rate_limit_check(string $action, string $ip, ?string $email = null): array
+{
+    $rule = RATE_LIMIT_RULES[$action] ?? ['max' => 10, 'window_minutes' => 60];
+    $window = (int) $rule['window_minutes'];
+
+    $sql = "SELECT COUNT(*), MAX(attempted_at) FROM action_attempts
+            WHERE action = ? AND (ip_address = ?" . ($email !== null && $email !== '' ? ' OR email = ?' : '') . ")
+            AND attempted_at > (NOW() - INTERVAL {$window} MINUTE)";
+    $params = [$action, $ip];
+    if ($email !== null && $email !== '') {
+        $params[] = $email;
+    }
+    $stmt = db()->prepare($sql);
+    $stmt->execute($params);
+    [$count, $lastAttempt] = $stmt->fetch(PDO::FETCH_NUM);
+
+    if ((int) $count < $rule['max']) {
+        return ['limited' => false, 'wait_minutes' => 0];
+    }
+
+    $unlockAt = strtotime((string) $lastAttempt) + $window * 60;
+    $waitMinutes = max(1, (int) ceil(($unlockAt - time()) / 60));
+    return ['limited' => true, 'wait_minutes' => $waitMinutes];
+}
+
+/** Records one attempt at a rate-limited action for this email/IP pair. */
+function rate_limit_record(string $action, string $ip, ?string $email = null): void
+{
+    db()->prepare('INSERT INTO action_attempts (action, email, ip_address) VALUES (?, ?, ?)')
+        ->execute([$action, $email !== '' ? $email : null, $ip]);
+}
+
 /**
  * Attempts to log a user in. On success, populates $_SESSION and returns
  * ['ok' => true, 'user' => array]. On failure, returns ['ok' => false, 'error' => string].
@@ -122,16 +171,28 @@ function attempt_login(string $email, string $password): array
 
     clear_login_attempts($email, $ip);
 
+    // Self-healing: any account still using a previously-published demo
+    // password gets flagged to change it immediately, regardless of when
+    // this install was set up or which migrations it has run.
+    if (in_array($password, LEGACY_DEMO_PASSWORDS, true) && empty($user['must_change_password'])) {
+        $pdo->prepare('UPDATE users SET must_change_password = 1 WHERE id = ?')->execute([$user['id']]);
+        $user['must_change_password'] = 1;
+    }
+
     $_SESSION['user_id']   = (int) $user['id'];
     $_SESSION['user_name'] = $user['name'];
     $_SESSION['user_email'] = $user['email'];
     $_SESSION['user_role'] = $user['role'];
     $_SESSION['avatar_seed'] = $user['avatar_seed'];
+    $_SESSION['must_change_password'] = !empty($user['must_change_password']);
 
     $pdo->prepare('UPDATE users SET last_active_at = NOW() WHERE id = ?')->execute([$user['id']]);
 
     return ['ok' => true, 'user' => $user];
 }
+
+/** Plaintext passwords that must never remain valid once seen at login. */
+const LEGACY_DEMO_PASSWORDS = ['Admin@2026'];
 
 function logout_user(): void
 {
@@ -154,6 +215,7 @@ function current_user(): ?array
         'email' => $_SESSION['user_email'],
         'role'  => $_SESSION['user_role'],
         'avatar_seed' => $_SESSION['avatar_seed'] ?? 'user',
+        'must_change_password' => !empty($_SESSION['must_change_password']),
     ];
 }
 
@@ -168,12 +230,21 @@ function user_initials(string $name): string
     return $initials !== '' ? $initials : '??';
 }
 
-/** Redirects to login.php if no user is logged in. */
-function require_login(): array
+/**
+ * Redirects to login.php if no user is logged in, or to
+ * change-password.php if the account has a forced password change
+ * pending (pass $allowPendingPasswordChange = true from
+ * change-password.php itself and logout.php to avoid a redirect loop).
+ */
+function require_login(bool $allowPendingPasswordChange = false): array
 {
     $user = current_user();
     if (!$user) {
         header('Location: login.php');
+        exit;
+    }
+    if ($user['must_change_password'] && !$allowPendingPasswordChange) {
+        header('Location: change-password.php');
         exit;
     }
     touch_last_active($user['id']);
@@ -204,9 +275,9 @@ function is_admin_role(string $role): bool
 }
 
 /** Redirects to dashboard.php if the current user is not the Admin/Mentor. */
-function require_admin(): array
+function require_admin(bool $allowPendingPasswordChange = false): array
 {
-    $user = require_login();
+    $user = require_login($allowPendingPasswordChange);
     if (!is_admin_role($user['role'])) {
         header('Location: dashboard.php');
         exit;
@@ -372,7 +443,39 @@ function find_valid_password_reset(string $token): ?array
 function complete_password_reset(int $resetId, int $userId, string $newPassword): void
 {
     $pdo = db();
-    $pdo->prepare('UPDATE users SET password_hash = ? WHERE id = ?')
+    $pdo->prepare('UPDATE users SET password_hash = ?, must_change_password = 0 WHERE id = ?')
         ->execute([password_hash($newPassword, PASSWORD_DEFAULT), $userId]);
     $pdo->prepare('DELETE FROM password_resets WHERE id = ?')->execute([$resetId]);
+}
+
+// =====================================================================
+// Password strength + self-service change (used by change-password.php,
+// the forced first-login flow for the Admin and for accounts created by
+// the Admin via the Users API).
+// =====================================================================
+
+/** Returns null if the password is acceptable, or a French error message. */
+function password_strength_error(string $password): ?string
+{
+    if (strlen($password) < 10) {
+        return 'Le mot de passe doit contenir au moins 10 caractères.';
+    }
+    if (!preg_match('/[a-z]/', $password) || !preg_match('/[A-Z]/', $password)) {
+        return 'Le mot de passe doit contenir des majuscules et des minuscules.';
+    }
+    if (!preg_match('/[0-9]/', $password)) {
+        return 'Le mot de passe doit contenir au moins un chiffre.';
+    }
+    if (!preg_match('/[^a-zA-Z0-9]/', $password)) {
+        return 'Le mot de passe doit contenir au moins un caractère spécial.';
+    }
+    return null;
+}
+
+/** Sets a new password for a logged-in user and clears any forced-change flag. */
+function change_own_password(int $userId, string $newPassword): void
+{
+    db()->prepare('UPDATE users SET password_hash = ?, must_change_password = 0 WHERE id = ?')
+        ->execute([password_hash($newPassword, PASSWORD_DEFAULT), $userId]);
+    $_SESSION['must_change_password'] = false;
 }

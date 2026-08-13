@@ -52,6 +52,16 @@ if (APP_ENV === 'production') {
     ini_set('display_errors', '1');
 }
 
+// Route PHP's own error log to a file under our control (blocked from the
+// browser by logs/.htaccess) when the directory is writable, instead of
+// relying on the host's default SAPI log location.
+$logDir = __DIR__ . '/logs';
+if (is_dir($logDir) && is_writable($logDir)) {
+    ini_set('error_log', $logDir . '/php-error.log');
+}
+
+require_once __DIR__ . '/includes/errors.php';
+
 /**
  * Returns a shared PDO connection (created once per request).
  */
@@ -70,8 +80,9 @@ function db(): PDO
             PDO::ATTR_EMULATE_PREPARES   => false,
         ]);
     } catch (PDOException $e) {
+        log_exception($e, 'db-connect');
         http_response_code(500);
-        die('Erreur de connexion à la base de données. Vérifiez config.php et que MySQL est démarré.');
+        die('Une erreur est survenue. Veuillez réessayer plus tard.');
     }
 
     return $pdo;

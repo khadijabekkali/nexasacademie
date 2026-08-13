@@ -56,6 +56,5 @@ try {
     $percent = recompute_course_progress($user['id'], $courseId);
     echo json_encode(['ok' => true, 'progress_percent' => $percent]);
 } catch (PDOException $e) {
-    http_response_code(500);
-    echo json_encode(['ok' => false, 'error' => 'Erreur serveur : ' . $e->getMessage()]);
+    api_error_response($e, 'api/progress.php');
 }

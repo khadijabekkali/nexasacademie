@@ -14,14 +14,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!csrf_check_form()) {
         $error = 'Session expirée. Merci de réessayer.';
     } else {
-        $email = trim($_POST['email'] ?? '');
+        $email = trim(strtolower($_POST['email'] ?? ''));
+        $ip = $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0';
         if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
             $error = 'Adresse e-mail invalide.';
         } else {
-            // Always succeeds from the visitor's point of view — never
-            // reveal whether an account exists for this address.
-            start_password_reset($email);
-            $sent = true;
+            $limit = rate_limit_check('forgot_password', $ip, $email);
+            if ($limit['limited']) {
+                // Same generic wording either way — a rate-limit-specific
+                // message here would still leak "this email/IP is active"
+                // information, so keep the wait time only.
+                $error = "Trop de demandes. Réessayez dans {$limit['wait_minutes']} minute(s).";
+            } else {
+                rate_limit_record('forgot_password', $ip, $email);
+                // Always succeeds from the visitor's point of view — never
+                // reveal whether an account exists for this address.
+                start_password_reset($email);
+                $sent = true;
+            }
         }
     }
 }

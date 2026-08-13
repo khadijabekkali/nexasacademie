@@ -148,6 +148,11 @@
     if (data.ok) {
       showToast(editingUserId ? 'Utilisateur mis à jour ✓' : 'Utilisateur ajouté ✓');
       closeUserModal();
+      if (data.temp_password) {
+        // Shown once — never stored or retrievable afterwards. The new
+        // user is forced to replace it on their first login.
+        alert('Compte créé. Mot de passe temporaire à transmettre à l\'utilisateur :\n\n' + data.temp_password + '\n\nCe mot de passe ne sera plus jamais affiché et devra être changé à la première connexion.');
+      }
       await loadUsers(document.getElementById('userSearch')?.value || '');
     } else {
       showToast(data.error || 'Une erreur est survenue.');
