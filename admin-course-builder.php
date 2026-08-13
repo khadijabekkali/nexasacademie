@@ -93,6 +93,14 @@ if (!$course) {
             </div>
             <div id="modulesList"></div>
           </div>
+
+          <div class="admin-table-card" style="padding:18px; margin-top:18px;">
+            <div class="table-toolbar" style="padding:0 0 14px;">
+              <h3 style="margin:0;">Quiz</h3>
+              <button class="btn btn-gold btn-sm" onclick="CourseBuilder.addQuiz()">+ Ajouter un quiz</button>
+            </div>
+            <div id="quizzesList"></div>
+          </div>
         </div>
 
         <div>
@@ -166,6 +174,67 @@ if (!$course) {
         </form>
       </div>
     </div>
+  </div>
+</div>
+
+<!-- ===== Quiz meta modal ===== -->
+<div class="modal-overlay" id="quizModal">
+  <div class="modal-box" style="max-width:520px;">
+    <div class="modal-head">
+      <h3 id="quizModalTitle">Quiz</h3>
+      <button class="modal-close" onclick="CourseBuilder.closeQuizModal()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+    </div>
+    <form id="quizForm">
+      <input type="hidden" id="quizId">
+      <div class="field"><label>Titre du quiz</label><input type="text" id="quizTitle" required></div>
+      <div class="field"><label>Description</label><textarea id="quizDescription" rows="2"></textarea></div>
+      <div class="field"><label>Module (optionnel)</label><select id="quizModuleId"><option value="">— Aucun —</option></select></div>
+      <div class="field"><label>Leçon (optionnel — un quiz réussi ici marque la leçon comme terminée)</label><select id="quizLessonId"><option value="">— Aucune —</option></select></div>
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px;">
+        <div class="field"><label>Score de réussite (%)</label><input type="number" id="quizPassingScore" min="0" max="100" value="70"></div>
+        <div class="field"><label>Tentatives max (0 = illimité)</label><input type="number" id="quizMaxAttempts" min="0" value="3"></div>
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-ghost" onclick="CourseBuilder.closeQuizModal()">Annuler</button>
+        <button type="submit" class="btn btn-gold">Enregistrer</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- ===== Quiz questions modal ===== -->
+<div class="modal-overlay" id="quizQuestionsModal">
+  <div class="modal-box" style="max-width:640px;">
+    <div class="modal-head">
+      <h3 id="quizQuestionsModalTitle">Questions du quiz</h3>
+      <button class="modal-close" onclick="CourseBuilder.closeQuizQuestionsModal()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+    </div>
+    <div style="max-height:70vh; overflow-y:auto; padding-right:4px;">
+      <div id="quizQuestionsList"></div>
+      <button type="button" class="btn btn-ghost btn-sm mt-16" onclick="CourseBuilder.openQuestionEditor()">+ Ajouter une question</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===== Question editor modal ===== -->
+<div class="modal-overlay" id="questionEditorModal">
+  <div class="modal-box" style="max-width:560px;">
+    <div class="modal-head">
+      <h3 id="questionEditorTitle">Question</h3>
+      <button class="modal-close" onclick="CourseBuilder.closeQuestionEditor()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+    </div>
+    <form id="questionForm">
+      <input type="hidden" id="questionId">
+      <div class="field"><label>Énoncé de la question</label><textarea id="questionText" rows="2" required></textarea></div>
+      <div class="field"><label>Points</label><input type="number" id="questionPoints" min="1" value="1" style="max-width:100px;"></div>
+      <label>Options de réponse (cochez la bonne réponse)</label>
+      <div id="optionsList" class="mt-8"></div>
+      <button type="button" class="btn btn-ghost btn-sm mt-8" onclick="CourseBuilder.addOptionRow()">+ Ajouter une option</button>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-ghost" onclick="CourseBuilder.closeQuestionEditor()">Annuler</button>
+        <button type="submit" class="btn btn-gold">Enregistrer la question</button>
+      </div>
+    </form>
   </div>
 </div>
 

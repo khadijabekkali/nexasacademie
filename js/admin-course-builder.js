@@ -350,21 +350,239 @@
     else showToast(data.error || 'Erreur');
   }
 
+  // ---------- Quiz management ----------
+  let quizzes = [];
+  let currentQuizId = null;
+  let currentQuestions = [];
+  let currentQuestionId = null;
+  let currentOptions = [];
+
+  async function loadQuizzes() {
+    const data = await api('api/quizzes.php?course_id=' + COURSE_ID);
+    if (data.ok) quizzes = data.quizzes;
+    renderQuizzes();
+  }
+
+  function renderQuizzes() {
+    const el = document.getElementById('quizzesList');
+    if (!el) return;
+    el.innerHTML = quizzes.map(q => `
+      <div class="cb-lesson" style="align-items:center;">
+        <span class="title">${esc(q.title)}</span>
+        <span class="text-low" style="font-size:11.5px;">${q.question_count} question${q.question_count > 1 ? 's' : ''} · seuil ${q.passing_score}%</span>
+        <span class="status-pill ${q.status === 'published' ? 'published' : 'draft'}" style="font-size:10.5px;">${q.status === 'published' ? 'Publié' : 'Brouillon'}</span>
+        <button class="cb-mini-btn" onclick="CourseBuilder.openQuizQuestions(${q.id})" aria-label="Questions"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 11 3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg></button>
+        <button class="cb-mini-btn" onclick="CourseBuilder.openQuizModal(${q.id})" aria-label="Modifier"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>
+        <button class="cb-mini-btn" onclick="CourseBuilder.togglePublishQuiz(${q.id}, '${q.status}')" aria-label="Publier/Dépublier"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 6 9 17l-5-5"/></svg></button>
+        <button class="cb-mini-btn" onclick="CourseBuilder.deleteQuiz(${q.id})" aria-label="Supprimer"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m3 0-1 14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2L4 6"/></svg></button>
+      </div>
+    `).join('') || '<p class="text-low" style="font-size:12.5px; padding:6px 8px;">Aucun quiz. Créez-en un pour commencer.</p>';
+  }
+
+  function populateQuizSelects(selectedModuleId, selectedLessonId) {
+    const moduleSel = document.getElementById('quizModuleId');
+    const lessonSel = document.getElementById('quizLessonId');
+    moduleSel.innerHTML = '<option value="">— Aucun —</option>' +
+      modules.map(m => `<option value="${m.id}">${esc(m.title)}</option>`).join('');
+    const allLessons = Object.values(lessonsByModule).flat();
+    lessonSel.innerHTML = '<option value="">— Aucune —</option>' +
+      allLessons.map(l => `<option value="${l.id}">${esc(l.title)}</option>`).join('');
+    moduleSel.value = selectedModuleId || '';
+    lessonSel.value = selectedLessonId || '';
+  }
+
+  function addQuiz() {
+    document.getElementById('quizModalTitle').textContent = 'Ajouter un quiz';
+    document.getElementById('quizForm').reset();
+    document.getElementById('quizId').value = '';
+    populateQuizSelects('', '');
+    document.getElementById('quizModal').classList.add('open');
+  }
+
+  function openQuizModal(id) {
+    const q = quizzes.find(x => x.id === id);
+    if (!q) return;
+    document.getElementById('quizModalTitle').textContent = 'Modifier le quiz';
+    document.getElementById('quizId').value = q.id;
+    document.getElementById('quizTitle').value = q.title;
+    document.getElementById('quizDescription').value = q.description || '';
+    document.getElementById('quizPassingScore').value = q.passing_score;
+    document.getElementById('quizMaxAttempts').value = q.max_attempts;
+    populateQuizSelects(q.module_id || '', q.lesson_id || '');
+    document.getElementById('quizModal').classList.add('open');
+  }
+  function closeQuizModal() { document.getElementById('quizModal').classList.remove('open'); }
+
+  async function saveQuiz(e) {
+    e.preventDefault();
+    const id = document.getElementById('quizId').value;
+    const fd = new FormData();
+    fd.append('action', id ? 'update' : 'create');
+    if (id) fd.append('id', id);
+    fd.append('course_id', COURSE_ID);
+    fd.append('title', document.getElementById('quizTitle').value.trim());
+    fd.append('description', document.getElementById('quizDescription').value.trim());
+    fd.append('module_id', document.getElementById('quizModuleId').value);
+    fd.append('lesson_id', document.getElementById('quizLessonId').value);
+    fd.append('passing_score', document.getElementById('quizPassingScore').value);
+    fd.append('max_attempts', document.getElementById('quizMaxAttempts').value);
+    const data = await api('api/quizzes.php', { method: 'POST', body: fd });
+    if (data.ok) { showToast('Quiz enregistré ✓'); closeQuizModal(); await loadQuizzes(); }
+    else showToast(data.error || 'Erreur');
+  }
+
+  async function deleteQuiz(id) {
+    if (!confirm('Supprimer ce quiz et toutes ses questions ?')) return;
+    const fd = new FormData();
+    fd.append('action', 'delete'); fd.append('id', id);
+    const data = await api('api/quizzes.php', { method: 'POST', body: fd });
+    if (data.ok) { showToast('Quiz supprimé ✓'); await loadQuizzes(); }
+    else showToast(data.error || 'Erreur');
+  }
+
+  async function togglePublishQuiz(id, currentStatus) {
+    const fd = new FormData();
+    fd.append('action', 'publish'); fd.append('id', id);
+    fd.append('status', currentStatus === 'published' ? 'draft' : 'published');
+    const data = await api('api/quizzes.php', { method: 'POST', body: fd });
+    if (data.ok) { showToast('Statut du quiz mis à jour ✓'); await loadQuizzes(); }
+    else showToast(data.error || 'Erreur');
+  }
+
+  // ---------- Quiz questions ----------
+  async function openQuizQuestions(quizId) {
+    currentQuizId = quizId;
+    const q = quizzes.find(x => x.id === quizId);
+    document.getElementById('quizQuestionsModalTitle').textContent = 'Questions — ' + (q ? q.title : '');
+    await reloadQuizQuestions();
+    document.getElementById('quizQuestionsModal').classList.add('open');
+  }
+  function closeQuizQuestionsModal() { document.getElementById('quizQuestionsModal').classList.remove('open'); currentQuizId = null; }
+
+  async function reloadQuizQuestions() {
+    const data = await api('api/quizzes.php?id=' + currentQuizId);
+    if (data.ok) currentQuestions = data.questions;
+    renderQuizQuestions();
+  }
+
+  function renderQuizQuestions() {
+    const el = document.getElementById('quizQuestionsList');
+    el.innerHTML = currentQuestions.map((q, idx) => `
+      <div class="cb-lesson" style="align-items:flex-start; flex-wrap:wrap;">
+        <button class="cb-mini-btn" onclick="CourseBuilder.reorderQuestion(${q.id}, 'up')" ${idx === 0 ? 'disabled' : ''} aria-label="Monter"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m18 15-6-6-6 6"/></svg></button>
+        <button class="cb-mini-btn" onclick="CourseBuilder.reorderQuestion(${q.id}, 'down')" ${idx === currentQuestions.length - 1 ? 'disabled' : ''} aria-label="Descendre"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg></button>
+        <span class="title">${esc(q.question_text)} <span class="text-low" style="font-size:11px;">(${q.points} pt${q.points > 1 ? 's' : ''}, ${q.options.length} options)</span></span>
+        <button class="cb-mini-btn" onclick="CourseBuilder.openQuestionEditor(${q.id})" aria-label="Modifier"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>
+        <button class="cb-mini-btn" onclick="CourseBuilder.deleteQuestion(${q.id})" aria-label="Supprimer"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m3 0-1 14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2L4 6"/></svg></button>
+      </div>
+    `).join('') || '<p class="text-low" style="font-size:12.5px; padding:6px 8px;">Aucune question.</p>';
+  }
+
+  async function reorderQuestion(id, direction) {
+    const fd = new FormData();
+    fd.append('action', 'reorder_question'); fd.append('id', id); fd.append('direction', direction);
+    await api('api/quizzes.php', { method: 'POST', body: fd });
+    await reloadQuizQuestions();
+  }
+
+  async function deleteQuestion(id) {
+    if (!confirm('Supprimer cette question ?')) return;
+    const fd = new FormData();
+    fd.append('action', 'delete_question'); fd.append('id', id);
+    const data = await api('api/quizzes.php', { method: 'POST', body: fd });
+    if (data.ok) { showToast('Question supprimée ✓'); await reloadQuizQuestions(); await loadQuizzes(); }
+    else showToast(data.error || 'Erreur');
+  }
+
+  // ---------- Question editor (with inline options) ----------
+  function renderOptionsList() {
+    const el = document.getElementById('optionsList');
+    el.innerHTML = currentOptions.map((o, i) => `
+      <div class="sub-lang-row">
+        <input type="radio" name="correctOption" ${o.is_correct ? 'checked' : ''} onchange="CourseBuilder.setCorrectOption(${i})" aria-label="Bonne réponse">
+        <input type="text" class="grow" value="${esc(o.text).replace(/"/g, '&quot;')}" oninput="CourseBuilder.updateOptionText(${i}, this.value)" placeholder="Texte de l'option" style="flex:1;">
+        <button type="button" class="btn btn-ghost btn-sm" onclick="CourseBuilder.removeOptionRow(${i})">Retirer</button>
+      </div>
+    `).join('');
+  }
+
+  function addOptionRow() {
+    if (currentOptions.length >= 8) { showToast('8 options maximum.'); return; }
+    currentOptions.push({ text: '', is_correct: currentOptions.length === 0 });
+    renderOptionsList();
+  }
+  function removeOptionRow(i) {
+    if (currentOptions.length <= 2) { showToast('2 options minimum.'); return; }
+    const wasCorrect = currentOptions[i].is_correct;
+    currentOptions.splice(i, 1);
+    if (wasCorrect && currentOptions.length) currentOptions[0].is_correct = true;
+    renderOptionsList();
+  }
+  function setCorrectOption(i) {
+    currentOptions.forEach((o, idx) => { o.is_correct = idx === i; });
+  }
+  function updateOptionText(i, value) {
+    currentOptions[i].text = value;
+  }
+
+  function openQuestionEditor(id) {
+    currentQuestionId = id || null;
+    const form = document.getElementById('questionForm');
+    form.reset();
+    if (id) {
+      const q = currentQuestions.find(x => x.id === id);
+      document.getElementById('questionEditorTitle').textContent = 'Modifier la question';
+      document.getElementById('questionId').value = q.id;
+      document.getElementById('questionText').value = q.question_text;
+      document.getElementById('questionPoints').value = q.points;
+      currentOptions = q.options.map(o => ({ text: o.option_text, is_correct: !!o.is_correct }));
+    } else {
+      document.getElementById('questionEditorTitle').textContent = 'Ajouter une question';
+      document.getElementById('questionId').value = '';
+      currentOptions = [{ text: '', is_correct: true }, { text: '', is_correct: false }];
+    }
+    renderOptionsList();
+    document.getElementById('questionEditorModal').classList.add('open');
+  }
+  function closeQuestionEditor() { document.getElementById('questionEditorModal').classList.remove('open'); currentQuestionId = null; }
+
+  async function saveQuestion(e) {
+    e.preventDefault();
+    if (currentOptions.some(o => !o.text.trim())) { showToast('Chaque option doit avoir un texte.'); return; }
+    if (!currentOptions.some(o => o.is_correct)) { showToast('Sélectionnez la bonne réponse.'); return; }
+    const fd = new FormData();
+    const id = document.getElementById('questionId').value;
+    fd.append('action', id ? 'update_question' : 'create_question');
+    if (id) fd.append('id', id);
+    fd.append('quiz_id', currentQuizId);
+    fd.append('question_text', document.getElementById('questionText').value.trim());
+    fd.append('points', document.getElementById('questionPoints').value);
+    fd.append('options', JSON.stringify(currentOptions));
+    const data = await api('api/quizzes.php', { method: 'POST', body: fd });
+    if (data.ok) { showToast('Question enregistrée ✓'); closeQuestionEditor(); await reloadQuizQuestions(); await loadQuizzes(); }
+    else showToast(data.error || 'Erreur');
+  }
+
   document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('lessonForm')?.addEventListener('submit', saveLesson);
     document.getElementById('videoUploadForm')?.addEventListener('submit', uploadVideo);
     document.getElementById('lessonResourceForm')?.addEventListener('submit', uploadLessonResource);
     document.getElementById('courseResourceForm')?.addEventListener('submit', uploadCourseResource);
+    document.getElementById('quizForm')?.addEventListener('submit', saveQuiz);
+    document.getElementById('questionForm')?.addEventListener('submit', saveQuestion);
     document.querySelectorAll('.modal-overlay').forEach(overlay => {
       overlay.addEventListener('click', e => { if (e.target === overlay) overlay.classList.remove('open'); });
     });
-    loadModules();
+    loadModules().then(loadQuizzes);
     loadCourseResources();
   });
 
   window.CourseBuilder = {
     addModule, renameModule, deleteModule, reorderModule,
     addLesson, deleteLesson, reorderLesson, openLesson, closeLessonModal,
-    deleteVideo, uploadSubtitle, deleteSubtitle, deleteResource, toggleResourceVisibility
+    deleteVideo, uploadSubtitle, deleteSubtitle, deleteResource, toggleResourceVisibility,
+    addQuiz, openQuizModal, closeQuizModal, deleteQuiz, togglePublishQuiz,
+    openQuizQuestions, closeQuizQuestionsModal, reorderQuestion, deleteQuestion,
+    openQuestionEditor, closeQuestionEditor, addOptionRow, removeOptionRow, setCorrectOption, updateOptionText
   };
 })();
