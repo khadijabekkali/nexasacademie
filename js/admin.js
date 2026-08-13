@@ -501,9 +501,110 @@
 
   function setVerifFilter(filter, btn) {
     activeVerifFilter = filter;
-    document.querySelectorAll('.verify-tab').forEach(b => b.classList.remove('active'));
+    document.querySelectorAll('#section-verification .verify-tab').forEach(b => b.classList.remove('active'));
     if (btn) btn.classList.add('active');
     loadVerifs(filter);
+  }
+
+  // ---------- Payments ----------
+  let activePaymentFilter = 'pending';
+  let payments = [];
+
+  async function loadPayments(filter) {
+    activePaymentFilter = filter || activePaymentFilter;
+    const data = await api('api/payments.php?action=list&status=' + encodeURIComponent(activePaymentFilter));
+    if (data.ok) payments = data.payments;
+    renderPaymentsList();
+    const countData = await api('api/payments.php?action=list&status=pending');
+    const badge = document.getElementById('sidePaymentsBadge');
+    if (badge && countData.ok) {
+      const n = countData.payments.length;
+      badge.textContent = n;
+      badge.style.display = n ? 'inline-flex' : 'none';
+    }
+  }
+
+  function renderPaymentsList() {
+    const el = document.getElementById('paymentsList');
+    if (!el) return;
+    el.innerHTML = payments.map(p => `
+      <div class="verify-card" id="payment-${p.id}">
+        <div class="v-icon" style="background:rgba(242,169,59,.14); color:var(--gold);"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/></svg></div>
+        <div class="grow">
+          <h5>${esc(p.student_name)} — ${esc(p.course_title)}</h5>
+          <p>${Number(p.amount).toFixed(2)} MAD · Référence : ${esc(p.reference || '—')} · Date : ${esc(p.transfer_date || '—')}</p>
+          ${p.note ? `<p class="text-low" style="font-size:12px;">${esc(p.note)}</p>` : ''}
+          <div class="meta">
+            <span>${esc(p.student_email)}</span><span>·</span><span>${new Date(p.created_at.replace(' ', 'T')).toLocaleDateString('fr-FR')}</span>
+            ${p.proof_file_path ? `<a href="files/serve.php?type=payment_proof&id=${p.id}" target="_blank" class="text-gold" style="margin-left:8px;">Voir la preuve ↗</a>` : ''}
+          </div>
+          ${p.admin_feedback ? `<p class="text-low mt-8" style="font-size:12px;">Retour admin : ${esc(p.admin_feedback)}</p>` : ''}
+        </div>
+        ${p.status === 'pending' ? `
+        <div class="verify-actions">
+          <button class="btn-approve" onclick="AdminPanel.reviewPayment(${p.id}, 'approved')">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6 9 17l-5-5"/></svg>Approuver
+          </button>
+          <button class="btn-reject" onclick="AdminPanel.reviewPayment(${p.id}, 'rejected')">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M18 6 6 18M6 6l12 12"/></svg>Refuser
+          </button>
+        </div>` : `<span class="status-pill ${p.status === 'approved' ? 'verified' : 'rejected'}">${p.status === 'approved' ? 'Approuvé' : 'Refusé'}</span>`}
+      </div>
+    `).join('') || `<div class="empty-state"><p>Aucun paiement à afficher ici.</p></div>`;
+  }
+
+  async function reviewPayment(id, decision) {
+    let feedback = '';
+    if (decision === 'rejected') {
+      feedback = prompt('Motif du refus (visible par l\'étudiant, facultatif) :') || '';
+    }
+    const card = document.getElementById('payment-' + id);
+    if (card) card.classList.add('removing');
+    const fd = new FormData();
+    fd.append('action', 'review'); fd.append('id', id); fd.append('decision', decision); fd.append('feedback', feedback);
+    const data = await api('api/payments.php', { method: 'POST', body: fd });
+    if (data.ok) {
+      showToast(decision === 'approved' ? 'Paiement approuvé — inscription activée ✓' : 'Paiement refusé ✓');
+      setTimeout(() => loadPayments(activePaymentFilter), 250);
+    } else {
+      showToast(data.error || 'Une erreur est survenue.');
+      if (card) card.classList.remove('removing');
+    }
+  }
+
+  function setPaymentFilter(filter, btn) {
+    document.querySelectorAll('#section-payments .verify-tab').forEach(b => b.classList.remove('active'));
+    if (btn) btn.classList.add('active');
+    loadPayments(filter);
+  }
+
+  async function loadPaymentSettings() {
+    const data = await api('api/payments.php?action=settings');
+    if (!data.ok || !data.settings) return;
+    const s = data.settings;
+    document.getElementById('psBankName').value = s.bank_name || '';
+    document.getElementById('psAccountHolder').value = s.account_holder || '';
+    document.getElementById('psIban').value = s.iban || '';
+    document.getElementById('psAccountNumber').value = s.account_number || '';
+    document.getElementById('psInstructions').value = s.instructions || '';
+    document.getElementById('psReferenceNote').value = s.reference_note || '';
+    document.getElementById('psContactEmail').value = s.contact_email || '';
+  }
+
+  async function savePaymentSettings(e) {
+    e.preventDefault();
+    const fd = new FormData();
+    fd.append('action', 'update_settings');
+    fd.append('bank_name', document.getElementById('psBankName').value.trim());
+    fd.append('account_holder', document.getElementById('psAccountHolder').value.trim());
+    fd.append('iban', document.getElementById('psIban').value.trim());
+    fd.append('account_number', document.getElementById('psAccountNumber').value.trim());
+    fd.append('instructions', document.getElementById('psInstructions').value.trim());
+    fd.append('reference_note', document.getElementById('psReferenceNote').value.trim());
+    fd.append('contact_email', document.getElementById('psContactEmail').value.trim());
+    const data = await api('api/payments.php', { method: 'POST', body: fd });
+    if (data.ok) showToast('Coordonnées bancaires enregistrées ✓');
+    else showToast(data.error || 'Une erreur est survenue.');
   }
 
   // ---------- Section switching ----------
@@ -517,6 +618,7 @@
     if (name === 'courses') { loadCategories(); loadCourses(); }
     if (name === 'verification') loadVerifs('pending');
     if (name === 'announcements') loadAnnouncements();
+    if (name === 'payments') { loadPayments('pending'); loadPaymentSettings(); }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
@@ -541,12 +643,13 @@
     document.getElementById('courseForm')?.addEventListener('submit', saveCourse);
     document.getElementById('categoryForm')?.addEventListener('submit', addCategory);
     document.getElementById('announcementForm')?.addEventListener('submit', saveAnnouncement);
+    document.getElementById('paymentSettingsForm')?.addEventListener('submit', savePaymentSettings);
 
     document.querySelectorAll('.modal-overlay').forEach(overlay => {
       overlay.addEventListener('click', e => { if (e.target === overlay) overlay.classList.remove('open'); });
     });
 
-    await Promise.all([loadDashboard(), loadUsers(), loadCourses(), loadCategories(), loadVerifs('pending')]);
+    await Promise.all([loadDashboard(), loadUsers(), loadCourses(), loadCategories(), loadVerifs('pending'), loadPayments('pending')]);
     const dashHolder = document.getElementById('dashRecentVerifs');
     if (dashHolder) renderVerifList(dashHolder);
   });
@@ -556,6 +659,7 @@
     openCourseModal, closeCourseModal, editCourse: openCourseModal, deleteCourse,
     openCategoryModal, closeCategoryModal, renameCategory, deleteCategory,
     deleteAnnouncement,
-    actOnVerif, setVerifFilter, showSection
+    actOnVerif, setVerifFilter, showSection,
+    reviewPayment, setPaymentFilter
   };
 })();

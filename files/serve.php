@@ -22,7 +22,7 @@ $type = $_GET['type'] ?? '';
 $id = (int) ($_GET['id'] ?? 0);
 $pdo = db();
 
-if (!$id || !in_array($type, ['video', 'subtitle', 'resource', 'thumbnail'], true)) {
+if (!$id || !in_array($type, ['video', 'subtitle', 'resource', 'thumbnail', 'payment_proof'], true)) {
     http_response_code(400);
     exit('Requête invalide.');
 }
@@ -128,4 +128,20 @@ if ($type === 'resource') {
         }
     }
     stream_file($row['file_path'], $row['original_name'] ?: 'resource');
+}
+
+if ($type === 'payment_proof') {
+    $stmt = $pdo->prepare('SELECT proof_file_path, proof_original_name, user_id FROM payments WHERE id = ?');
+    $stmt->execute([$id]);
+    $row = $stmt->fetch();
+    if (!$row || !$row['proof_file_path']) {
+        http_response_code(404);
+        exit('Introuvable.');
+    }
+    // Only the Admin or the student who submitted this payment may view
+    // the proof — never any other student.
+    if (!$isAdmin && (!$user || (int) $row['user_id'] !== (int) $user['id'])) {
+        deny();
+    }
+    stream_file($row['proof_file_path'], $row['proof_original_name'] ?: 'proof');
 }

@@ -94,12 +94,18 @@ $activeNav = 'courses';
       <p style="font-size:13.5px; margin-bottom:20px; max-width:640px;"><?= htmlspecialchars($course['short_description'] ?: $course['description'] ?: '') ?></p>
 
       <?php if (!$enrolled): ?>
-        <div class="card card-pad" style="margin-bottom:24px; display:flex; align-items:center; justify-content:space-between; gap:16px;">
+        <div class="card card-pad" style="margin-bottom:24px; display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap;">
           <div>
             <h4 style="font-size:15px; margin-bottom:4px;">Vous n'êtes pas encore inscrit(e) à ce cours.</h4>
-            <p style="font-size:13px;">Inscrivez-vous pour accéder aux leçons, vidéos et ressources.</p>
+            <p style="font-size:13px;"><?= (float) $course['price'] > 0
+                ? 'Ce cours est payant (' . number_format((float) $course['price'], 2) . ' MAD) — réglez par virement bancaire pour y accéder.'
+                : 'Inscrivez-vous pour accéder aux leçons, vidéos et ressources.' ?></p>
           </div>
-          <button class="btn btn-gold" id="enrollBtn">S'inscrire maintenant</button>
+          <?php if ((float) $course['price'] > 0): ?>
+            <a href="payment.php?course_id=<?= (int) $courseId ?>" class="btn btn-gold">Effectuer un virement bancaire</a>
+          <?php else: ?>
+            <button class="btn btn-gold" id="enrollBtn">S'inscrire maintenant</button>
+          <?php endif; ?>
         </div>
       <?php endif; ?>
 

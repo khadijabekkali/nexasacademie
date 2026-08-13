@@ -35,17 +35,24 @@ if ($action !== 'enroll' || !$courseId) {
 }
 
 try {
-    $stmt = $pdo->prepare('SELECT status FROM courses WHERE id = ?');
+    $stmt = $pdo->prepare('SELECT status, price FROM courses WHERE id = ?');
     $stmt->execute([$courseId]);
-    $status = $stmt->fetchColumn();
-    if ($status === false) {
+    $course = $stmt->fetch();
+    if (!$course) {
         http_response_code(404);
         echo json_encode(['ok' => false, 'error' => 'Cours introuvable.']);
         exit;
     }
-    if ($status !== 'published') {
+    if ($course['status'] !== 'published') {
         http_response_code(403);
         echo json_encode(['ok' => false, 'error' => 'Ce cours n\'est pas publié.']);
+        exit;
+    }
+    // Paid courses are never instantly enrolled — the student must go
+    // through the bank-transfer flow and wait for Admin approval.
+    if ((float) $course['price'] > 0) {
+        http_response_code(402);
+        echo json_encode(['ok' => false, 'error' => 'Ce cours est payant. Merci d\'effectuer un virement bancaire depuis la page du cours.', 'payment_required' => true]);
         exit;
     }
 

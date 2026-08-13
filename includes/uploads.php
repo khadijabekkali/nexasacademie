@@ -53,6 +53,12 @@ const UPLOAD_KINDS = [
         'mimes' => ['image/jpeg', 'image/png', 'image/webp'],
         'max_bytes' => 8 * 1024 * 1024, // 8 MB
     ],
+    'payment_proof' => [
+        'dir' => 'payment_proof',
+        'extensions' => ['pdf', 'jpg', 'jpeg', 'png', 'webp'],
+        'mimes' => ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'],
+        'max_bytes' => 10 * 1024 * 1024, // 10 MB
+    ],
 ];
 
 /**

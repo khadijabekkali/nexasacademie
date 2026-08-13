@@ -49,6 +49,11 @@ $adminRoleLabel = 'Administrateur / Mentor';
         <span style="display:flex; align-items:center; gap:11px;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2Z"/></svg><span>Messages</span></span>
         <span id="sideMsgBadge" style="display:none; align-items:center; justify-content:center; min-width:19px; height:19px; padding:0 5px; border-radius:99px; background:var(--red); color:#fff; font-size:10.5px; font-weight:700;">0</span>
       </a>
+      <a href="#" data-section="payments" style="justify-content:space-between;">
+        <span style="display:flex; align-items:center; gap:11px;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/></svg><span>Paiements</span></span>
+        <span id="sidePaymentsBadge" style="display:none; align-items:center; justify-content:center; min-width:19px; height:19px; padding:0 5px; border-radius:99px; background:var(--red); color:#fff; font-size:10.5px; font-weight:700;">0</span>
+      </a>
+      <a href="community.php"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg><span>Communauté</span></a>
       <a href="#" data-section="verification" style="justify-content:space-between;">
         <span style="display:flex; align-items:center; gap:11px;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 6 9 17l-5-5"/></svg><span>Vérification</span></span>
         <span id="sideVerifBadge" style="display:inline-flex; align-items:center; justify-content:center; min-width:19px; height:19px; padding:0 5px; border-radius:99px; background:var(--red); color:#fff; font-size:10.5px; font-weight:700;">0</span>
@@ -232,6 +237,35 @@ $adminRoleLabel = 'Administrateur / Mentor';
         </div>
 
         <div id="announcementList"></div>
+      </section>
+
+      <!-- ===== PAYMENTS ===== -->
+      <section class="admin-section" id="section-payments">
+        <h2 style="font-size:22px; margin-bottom:6px;">Paiements par virement bancaire</h2>
+        <p style="font-size:13.5px; margin-bottom:20px;">Vérifiez les preuves de virement et activez l'inscription une fois le paiement confirmé.</p>
+
+        <div class="verify-tabs">
+          <button class="verify-tab active" onclick="AdminPanel.setPaymentFilter('pending', this)">En attente</button>
+          <button class="verify-tab" onclick="AdminPanel.setPaymentFilter('approved', this)">Approuvés</button>
+          <button class="verify-tab" onclick="AdminPanel.setPaymentFilter('rejected', this)">Refusés</button>
+          <button class="verify-tab" onclick="AdminPanel.setPaymentFilter('all', this)">Tous</button>
+        </div>
+
+        <div id="paymentsList"></div>
+
+        <div class="card card-pad mt-24" style="max-width:560px;">
+          <span class="eyebrow">Coordonnées bancaires (affichées aux étudiants)</span>
+          <form id="paymentSettingsForm" class="mt-16">
+            <div class="field"><label>Nom de la banque</label><input type="text" id="psBankName"></div>
+            <div class="field"><label>Titulaire du compte</label><input type="text" id="psAccountHolder"></div>
+            <div class="field"><label>IBAN / RIB</label><input type="text" id="psIban"></div>
+            <div class="field"><label>N° de compte (optionnel)</label><input type="text" id="psAccountNumber"></div>
+            <div class="field"><label>Instructions pour l'étudiant</label><textarea id="psInstructions" rows="3"></textarea></div>
+            <div class="field"><label>Note sur la référence à indiquer</label><input type="text" id="psReferenceNote" placeholder="Ex. Indiquez votre nom complet en référence du virement"></div>
+            <div class="field"><label>E-mail de contact</label><input type="email" id="psContactEmail"></div>
+            <button type="submit" class="btn btn-gold">Enregistrer les coordonnées</button>
+          </form>
+        </div>
       </section>
 
       <!-- ===== VERIFICATION ===== -->
