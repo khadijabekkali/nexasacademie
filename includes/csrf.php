@@ -74,3 +74,32 @@ function csrf_check_form(): bool
 {
     return csrf_valid($_POST['csrf_token'] ?? null);
 }
+
+/**
+ * Honeypot anti-spam: a field real users never see or fill in, so any
+ * submission with it non-empty is automated. Paired with the existing
+ * rate limiting on register/contact/forgot-password — this alone isn't
+ * meant to stop a targeted attacker, just cheap bulk spam bots.
+ *
+ * Deliberately named to look like a normal optional field (bots often
+ * autofill anything resembling "website"/"url") and hidden off-screen
+ * rather than via display:none, which some bots skip past.
+ */
+function honeypot_field(): string
+{
+    return '<div aria-hidden="true" style="position:absolute; left:-9999px; top:-9999px; height:0; width:0; overflow:hidden;">'
+        . '<label for="hp_website">Laissez ce champ vide</label>'
+        . '<input type="text" id="hp_website" name="hp_website" tabindex="-1" autocomplete="off">'
+        . '</div>';
+}
+
+/**
+ * Returns true if the honeypot field was filled in — the caller should
+ * silently treat the submission as if it succeeded (same response as a
+ * real success) rather than surfacing any error, so an automated
+ * submitter can't tell which anti-spam mechanism caught it.
+ */
+function honeypot_triggered(): bool
+{
+    return trim($_POST['hp_website'] ?? '') !== '';
+}

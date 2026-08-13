@@ -13,6 +13,10 @@ $error = '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!csrf_check_form()) {
         $error = 'Session expirée. Merci de réessayer.';
+    } elseif (honeypot_triggered()) {
+        // Same generic success as a real request — never reveal to an
+        // automated submitter which anti-spam mechanism caught it.
+        $sent = true;
     } else {
         $email = trim(strtolower($_POST['email'] ?? ''));
         $ip = $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0';
@@ -81,6 +85,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
       <form method="post" action="forgot-password.php">
         <?= csrf_field() ?>
+        <?= honeypot_field() ?>
         <div class="field">
           <label>Votre e-mail</label>
           <input type="email" name="email" placeholder="vous@exemple.com" required>

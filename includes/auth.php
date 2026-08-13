@@ -104,6 +104,7 @@ function clear_login_attempts(string $email, string $ip): void
 const RATE_LIMIT_RULES = [
     'register'        => ['max' => 6, 'window_minutes' => 60],
     'forgot_password' => ['max' => 4, 'window_minutes' => 30],
+    'contact'         => ['max' => 8, 'window_minutes' => 60],
 ];
 
 /**

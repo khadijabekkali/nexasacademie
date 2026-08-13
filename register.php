@@ -12,6 +12,11 @@ $registerError = '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!csrf_check_form()) {
         $registerError = 'Session expirée. Merci de réessayer.';
+    } elseif (honeypot_triggered()) {
+        // Silently behave as if registration succeeded — never reveal to
+        // an automated submitter which anti-spam mechanism caught it.
+        header('Location: login.php');
+        exit;
     } else {
     $ip = $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0';
     $emailAttempt = trim(strtolower($_POST['email'] ?? ''));
@@ -146,6 +151,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
       <form id="registerForm" method="post" action="register.php">
         <?= csrf_field() ?>
+        <?= honeypot_field() ?>
         <div class="field">
           <label data-i18n="form_name_label">Votre nom</label>
           <input type="text" name="name" placeholder="Khadija Bekkali" value="<?= htmlspecialchars($_POST['name'] ?? '') ?>" required>

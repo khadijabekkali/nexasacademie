@@ -22,13 +22,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $formValues['subject'] = trim($_POST['subject'] ?? '');
     $formValues['message'] = trim($_POST['message'] ?? '');
 
+    $ip = $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0';
+
     if (!csrf_check_form()) {
         $contactError = 'Session expirée. Merci de recharger la page et réessayer.';
+    } elseif (honeypot_triggered()) {
+        // Silently behave as if the message was sent — never reveal to an
+        // automated submitter which anti-spam mechanism caught it.
+        $contactSent = true;
+        $formValues = ['name' => '', 'email' => '', 'phone' => '', 'subject' => '', 'message' => ''];
     } elseif ($formValues['name'] === '' || $formValues['email'] === '' || $formValues['subject'] === '' || $formValues['message'] === '') {
         $contactError = 'Merci de remplir tous les champs obligatoires (nom, e-mail, sujet, message).';
     } elseif (!filter_var($formValues['email'], FILTER_VALIDATE_EMAIL)) {
         $contactError = 'Adresse e-mail invalide.';
+    } elseif (rate_limit_check('contact', $ip, strtolower($formValues['email']))['limited']) {
+        $contactError = 'Trop de messages envoyés récemment. Merci de réessayer plus tard.';
     } else {
+        rate_limit_record('contact', $ip, strtolower($formValues['email']));
         $pdo = db();
         $stmt = $pdo->prepare(
             'INSERT INTO contact_messages (name, email, phone, subject, message, user_id) VALUES (?, ?, ?, ?, ?, ?)'
@@ -173,6 +183,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
       <form method="post" action="contact.php#contactForm" id="contactForm">
         <?= csrf_field() ?>
+        <?= honeypot_field() ?>
         <div class="form-grid">
           <div class="field"><label data-i18n="form_name_label">Nom complet</label><input type="text" name="name" placeholder="Votre nom complet" value="<?= htmlspecialchars($formValues['name']) ?>" required></div>
           <div class="field"><label data-i18n="form_email_label">Votre e-mail</label><input type="email" name="email" placeholder="vous@exemple.com" value="<?= htmlspecialchars($formValues['email']) ?>" required></div>
