@@ -195,6 +195,81 @@ function attempt_login(string $email, string $password): array
 /** Plaintext passwords that must never remain valid once seen at login. */
 const LEGACY_DEMO_PASSWORDS = ['Admin@2026'];
 
+// =====================================================================
+// Google OAuth login (see includes/oauth.php for the HTTP/token side).
+// =====================================================================
+
+/**
+ * Completes a Google OAuth login given an already-verified identity
+ * (the caller — google-callback.php — must only pass values it fetched
+ * directly from Google's userinfo endpoint, never anything read from
+ * the browser's redirect).
+ *
+ * Matches an existing account by google_id first, then by verified
+ * email (linking the Google identity to it — safe, since the email is
+ * Google-verified), or creates a new student account. Populates
+ * $_SESSION exactly like attempt_login() on success — same session
+ * shape, same downstream require_login()/require_admin() guards.
+ *
+ * Returns ['ok' => true, 'role' => .., 'must_change_password' => bool]
+ * or ['ok' => false, 'error' => string].
+ */
+function complete_google_login(string $googleId, string $email, string $name): array
+{
+    $pdo = db();
+    $email = trim(strtolower($email));
+    $name = trim($name) !== '' ? trim($name) : $email;
+
+    $stmt = $pdo->prepare('SELECT * FROM users WHERE google_id = ? LIMIT 1');
+    $stmt->execute([$googleId]);
+    $user = $stmt->fetch();
+
+    if (!$user) {
+        $stmt = $pdo->prepare('SELECT * FROM users WHERE email = ? LIMIT 1');
+        $stmt->execute([$email]);
+        $existing = $stmt->fetch();
+
+        if ($existing) {
+            // Prevent hijacking an account that's already linked to a
+            // *different* Google identity via a stale/reused email match.
+            if ($existing['google_id'] && $existing['google_id'] !== $googleId) {
+                return ['ok' => false, 'error' => 'Ce compte est déjà associé à un autre compte Google.'];
+            }
+            $pdo->prepare('UPDATE users SET google_id = ?, oauth_provider = "google" WHERE id = ?')
+                ->execute([$googleId, $existing['id']]);
+            $user = $existing;
+            $user['google_id'] = $googleId;
+        } else {
+            $hash = password_hash(bin2hex(random_bytes(32)), PASSWORD_DEFAULT);
+            $seed = preg_replace('/[^a-z0-9\-]/', '-', strtolower($name)) ?: 'user';
+            $stmt = $pdo->prepare(
+                'INSERT INTO users (name, email, password_hash, role, status, email_verified, avatar_seed, google_id, oauth_provider)
+                 VALUES (?,?,?,"student","active",1,?,?,"google")'
+            );
+            $stmt->execute([$name, $email, $hash, $seed, $googleId]);
+            $userId = (int) $pdo->lastInsertId();
+            $stmt = $pdo->prepare('SELECT * FROM users WHERE id = ?');
+            $stmt->execute([$userId]);
+            $user = $stmt->fetch();
+        }
+    }
+
+    if ($user['status'] !== 'active') {
+        return ['ok' => false, 'error' => 'Ce compte est désactivé. Contactez un administrateur.'];
+    }
+
+    $_SESSION['user_id']   = (int) $user['id'];
+    $_SESSION['user_name'] = $user['name'];
+    $_SESSION['user_email'] = $user['email'];
+    $_SESSION['user_role'] = $user['role'];
+    $_SESSION['avatar_seed'] = $user['avatar_seed'];
+    $_SESSION['must_change_password'] = !empty($user['must_change_password']);
+
+    $pdo->prepare('UPDATE users SET last_active_at = NOW() WHERE id = ?')->execute([$user['id']]);
+
+    return ['ok' => true, 'role' => $user['role'], 'must_change_password' => !empty($user['must_change_password'])];
+}
+
 function logout_user(): void
 {
     $_SESSION = [];

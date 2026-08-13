@@ -69,6 +69,40 @@ Leave `SMTP_HOST` blank to fall back to PHP's `mail()` instead. Either
 way, a failed send never blocks the request — it's logged and the user
 still sees the generic "check your email" message.
 
+### Google login ("Continuer avec Google")
+
+`includes/oauth.php` implements the OAuth 2.0 authorization-code flow
+directly (no Google API client library — same zero-dependency approach
+as `includes/mailer.php`'s SMTP client). To enable it:
+
+1. In [Google Cloud Console](https://console.cloud.google.com/apis/credentials),
+   create an OAuth 2.0 Client ID (type: Web application).
+2. Add an **Authorized redirect URI**: `https://yourdomain.com/google-callback.php`
+   (or `http://localhost:8000/google-callback.php` for local dev) — this
+   must exactly match `GOOGLE_REDIRECT_URI` below, or Google's default of
+   `APP_BASE_URL` + `/google-callback.php`.
+3. Set in `.env` / real environment variables:
+
+```env
+GOOGLE_CLIENT_ID=your-client-id.apps.googleusercontent.com
+GOOGLE_CLIENT_SECRET=your-client-secret
+```
+
+Leave both blank to keep the feature disabled — `google-login.php` and
+`google-callback.php` both check `google_oauth_configured()` first and
+redirect back to `login.php`/`register.php` with a clear "not configured"
+message instead of attempting a broken OAuth handshake. The client
+secret is only ever used server-side in the authorization-code exchange
+(`google_oauth_exchange_code()`) — it's never sent to the browser or
+logged. Identity is never trusted from the client: the callback only
+acts on the profile Google's own `userinfo` endpoint returns for the
+access token issued during that server-to-server exchange, and only
+after checking `email_verified`. The `state` parameter (a random,
+session-bound, single-use, 10-minute-lifetime token) is validated
+before the authorization code is ever used, guarding the handshake
+against CSRF the same way `includes/csrf.php`'s token guards regular
+form submissions.
+
 ### APP_ENV
 
 `APP_ENV=production` (the default) hides PHP errors from visitors and

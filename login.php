@@ -13,6 +13,11 @@ if ($existingUser = current_user()) {
 }
 
 $loginError = '';
+if (!empty($_GET['oauth_error'])) {
+    $loginError = $_GET['oauth_error'] === 'not_configured'
+        ? 'La connexion avec Google n\'est pas encore configurée sur cette plateforme.'
+        : 'La connexion avec Google a échoué. Merci de réessayer ou de vous connecter avec votre e-mail.';
+}
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!csrf_check_form()) {
         $loginError = 'Session expirée. Merci de réessayer.';
@@ -128,10 +133,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         </div>
       <?php endif; ?>
 
-      <button type="button" class="social-btn">
+      <a href="google-login.php" class="social-btn" id="googleAuthBtn">
         <svg viewBox="0 0 24 24"><path fill="#EA4335" d="M12 10.2v3.9h5.5c-.24 1.35-1.68 3.96-5.5 3.96-3.31 0-6-2.74-6-6.12s2.69-6.12 6-6.12c1.88 0 3.14.8 3.86 1.49l2.63-2.53C16.9 3.24 14.7 2.24 12 2.24 6.9 2.24 2.76 6.4 2.76 11.5S6.9 20.76 12 20.76c6.93 0 8.96-4.86 8.96-7.4 0-.5-.05-.87-.12-1.24H12Z"/></svg>
-        <span data-i18n="auth_google">Continuer avec Google</span>
-      </button>
+        <span data-i18n="auth_google" id="googleAuthBtnLabel">Continuer avec Google</span>
+      </a>
 
       <div class="auth-divider" data-i18n="auth_or">ou par e-mail</div>
 
@@ -183,6 +188,15 @@ document.addEventListener('DOMContentLoaded', () => {
       btn.textContent = '...';
       btn.disabled = true;
       // form submits normally to login.php (PHP handles auth server-side)
+    });
+  }
+  const googleBtn = document.getElementById('googleAuthBtn');
+  if (googleBtn) {
+    googleBtn.addEventListener('click', () => {
+      document.getElementById('googleAuthBtnLabel').textContent = 'Redirection vers Google...';
+      googleBtn.style.pointerEvents = 'none';
+      googleBtn.style.opacity = '.7';
+      // navigates normally to google-login.php (PHP starts the OAuth redirect)
     });
   }
 });
