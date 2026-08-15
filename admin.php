@@ -53,7 +53,6 @@ $adminRoleLabel = 'Administrateur / Mentor';
         <span style="display:flex; align-items:center; gap:11px;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/></svg><span>Paiements</span></span>
         <span id="sidePaymentsBadge" style="display:none; align-items:center; justify-content:center; min-width:19px; height:19px; padding:0 5px; border-radius:99px; background:var(--red); color:#fff; font-size:10.5px; font-weight:700;">0</span>
       </a>
-      <a href="community.php"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg><span>Communauté</span></a>
       <a href="#" data-section="verification" style="justify-content:space-between;">
         <span style="display:flex; align-items:center; gap:11px;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 6 9 17l-5-5"/></svg><span>Vérification</span></span>
         <span id="sideVerifBadge" style="display:inline-flex; align-items:center; justify-content:center; min-width:19px; height:19px; padding:0 5px; border-radius:99px; background:var(--red); color:#fff; font-size:10.5px; font-weight:700;">0</span>

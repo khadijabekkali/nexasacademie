@@ -554,38 +554,7 @@ CREATE TABLE IF NOT EXISTS quiz_attempt_answers (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- =====================================================================
--- 8. Community forum
--- =====================================================================
-
-CREATE TABLE IF NOT EXISTS community_posts (
-  id INT AUTO_INCREMENT PRIMARY KEY,
-  course_id INT DEFAULT NULL,
-  user_id INT NOT NULL,
-  title VARCHAR(200) NOT NULL,
-  body TEXT NOT NULL,
-  is_pinned TINYINT(1) NOT NULL DEFAULT 0,
-  is_locked TINYINT(1) NOT NULL DEFAULT 0,
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  KEY idx_community_posts_course (course_id),
-  KEY idx_community_posts_pinned (is_pinned, created_at),
-  FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE CASCADE,
-  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE IF NOT EXISTS community_replies (
-  id INT AUTO_INCREMENT PRIMARY KEY,
-  post_id INT NOT NULL,
-  user_id INT NOT NULL,
-  body TEXT NOT NULL,
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  KEY idx_community_replies_post (post_id),
-  FOREIGN KEY (post_id) REFERENCES community_posts(id) ON DELETE CASCADE,
-  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
--- =====================================================================
--- 9. Demo seed data
+-- 8. Demo seed data
 --
 -- Passwords below are demo-only placeholders, already hashed with
 -- password_hash(..., PASSWORD_DEFAULT) — never plaintext. Change them

@@ -67,12 +67,16 @@ mysql -u root -p nexas_academie < db/migrations/2026_08_13_rate_limiting.sql
 mysql -u root -p nexas_academie < db/migrations/2026_08_13_admin_security.sql
 mysql -u root -p nexas_academie < db/migrations/2026_08_13_phase2_features.sql
 mysql -u root -p nexas_academie < db/migrations/2026_08_13_phase3_i18n_payments.sql
+mysql -u root -p nexas_academie < db/migrations/2026_08_15_remove_community.sql
 ```
 
 `2026_08_13_phase2_features.sql` adds Google OAuth linkage, bank-transfer
-payments, the quiz engine, and the community forum. `2026_08_13_phase3_i18n_payments.sql`
+payments, and the quiz engine (it also created a community forum, since
+removed — see the next migration). `2026_08_13_phase3_i18n_payments.sql`
 adds the online-payment provider columns/tables and every `*_translations`
-table for multilingual content.
+table for multilingual content. `2026_08_15_remove_community.sql` drops
+the community forum tables — safe to run even if
+`2026_08_13_phase2_features.sql` was never applied.
 
 ---
 
@@ -377,18 +381,11 @@ instead of storing empty values, so the fallback chain takes over again.
 ### Notifications
 - A shared bell (`includes/notif-bell.php` + `js/notifications.js`) is
   included on **every** student page (dashboard, courses, lesson, task,
-  progress, resources, certificate, messages, community, announcements,
-  settings, quiz, payment) — one partial, never duplicated markup.
-  Shows unread count, dropdown, mark-one/mark-all read, polls every 30s.
+  progress, resources, certificate, messages, announcements, settings,
+  quiz, payment) — one partial, never duplicated markup. Shows unread
+  count, dropdown, mark-one/mark-all read, polls every 30s.
   `api/notifications.php` scopes every query to the logged-in user's own
   `user_id` — no cross-user leakage.
-
-### Community
-- One forum per course plus a general/platform-wide space
-  (`community.php`): posts, threaded replies, pin/lock/delete
-  moderation (Admin only). Post creation is rate-limited to 5/10min,
-  replies to 15/10min, both server-side and scoped to the poster's own
-  `user_id`. All content is HTML-escaped on render.
 
 ### Administration
 - Student management (`admin-students.php`): search/filter, activate/
@@ -451,8 +448,8 @@ deleting that content):
 `password_resets`, `verifications`, `action_attempts`, `login_attempts`,
 `payment_settings`, `payments`, `payment_events`, `quizzes`,
 `quiz_questions`, `quiz_options`, `quiz_attempts`,
-`quiz_attempt_answers`, `community_posts`, `community_replies`, and the
-seven `*_translations` overlay tables from §8.
+`quiz_attempt_answers`, and the seven `*_translations` overlay tables
+from §8.
 
 `db/schema.sql` is kept in sync with every migration, so a fresh
 install via `schema.sql` alone always matches an existing install that
