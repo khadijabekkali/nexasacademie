@@ -51,17 +51,19 @@
     const el = document.getElementById('modulesList');
     if (!el) return;
     el.innerHTML = modules.map((m, idx) => `
-      <div class="cb-module">
+      <div class="cb-module" draggable="true" data-module-id="${m.id}">
         <div class="cb-module-head">
+          <span class="cb-drag-handle" title="Glisser pour réordonner" aria-hidden="true">⠿</span>
           <button class="cb-mini-btn" onclick="CourseBuilder.reorderModule(${m.id}, 'up')" ${idx === 0 ? 'disabled' : ''} aria-label="Monter"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m18 15-6-6-6 6"/></svg></button>
           <button class="cb-mini-btn" onclick="CourseBuilder.reorderModule(${m.id}, 'down')" ${idx === modules.length - 1 ? 'disabled' : ''} aria-label="Descendre"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg></button>
           <h4>${esc(m.title)} <span class="text-low" style="font-weight:400; font-size:12px;">(${m.lesson_count} leçon${m.lesson_count > 1 ? 's' : ''})</span></h4>
           <button class="cb-mini-btn" onclick="CourseBuilder.renameModule(${m.id}, '${esc(m.title).replace(/'/g, "\\'")}')" aria-label="Renommer"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>
           <button class="cb-mini-btn" onclick="CourseBuilder.deleteModule(${m.id})" aria-label="Supprimer"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m3 0-1 14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2L4 6"/></svg></button>
         </div>
-        <div class="cb-lessons">
+        <div class="cb-lessons" data-module-id="${m.id}">
           ${(lessonsByModule[m.id] || []).map((l, li) => `
-            <div class="cb-lesson">
+            <div class="cb-lesson" draggable="true" data-lesson-id="${l.id}">
+              <span class="cb-drag-handle" title="Glisser pour réordonner" aria-hidden="true">⠿</span>
               <button class="cb-mini-btn" onclick="CourseBuilder.reorderLesson(${l.id}, ${m.id}, 'up')" ${li === 0 ? 'disabled' : ''} aria-label="Monter"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m18 15-6-6-6 6"/></svg></button>
               <button class="cb-mini-btn" onclick="CourseBuilder.reorderLesson(${l.id}, ${m.id}, 'down')" ${li === (lessonsByModule[m.id] || []).length - 1 ? 'disabled' : ''} aria-label="Descendre"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg></button>
               <span class="title">${esc(l.title)}</span>
@@ -76,6 +78,84 @@
         </div>
       </div>
     `).join('') || '<div class="empty-state"><p>Aucun module. Créez-en un pour commencer.</p></div>';
+    initDragSort();
+  }
+
+  // ---------- Drag-and-drop reordering (modules + lessons) ----------
+  // Native HTML5 DnD, no external library. Purely a UX shortcut over the
+  // same server-validated batch-reorder endpoint — the up/down buttons
+  // stay as a fully-working fallback. The server (api/modules.php /
+  // api/lessons.php, action=reorder_batch) re-validates that the
+  // submitted id set exactly matches what actually belongs to the
+  // course/module before touching any row, so a tampered client
+  // ordering can never move an item into someone else's course.
+  let dragged = null;
+
+  function initDragSort() {
+    document.querySelectorAll('.cb-module').forEach(card => {
+      card.addEventListener('dragstart', e => {
+        dragged = { type: 'module', el: card };
+        card.classList.add('dragging');
+        e.dataTransfer.effectAllowed = 'move';
+      });
+      card.addEventListener('dragend', () => { card.classList.remove('dragging'); dragged = null; });
+      card.addEventListener('dragover', e => {
+        if (!dragged || dragged.type !== 'module' || dragged.el === card) return;
+        e.preventDefault();
+        const list = card.parentElement;
+        const after = e.clientY - card.getBoundingClientRect().top > card.offsetHeight / 2;
+        list.insertBefore(dragged.el, after ? card.nextSibling : card);
+      });
+      card.addEventListener('drop', e => { e.preventDefault(); commitModuleOrder(); });
+    });
+
+    document.querySelectorAll('.cb-lesson').forEach(row => {
+      row.addEventListener('dragstart', e => {
+        dragged = { type: 'lesson', el: row };
+        row.classList.add('dragging');
+        e.dataTransfer.effectAllowed = 'move';
+        e.stopPropagation();
+      });
+      row.addEventListener('dragend', e => { row.classList.remove('dragging'); dragged = null; e.stopPropagation(); });
+      row.addEventListener('dragover', e => {
+        if (!dragged || dragged.type !== 'lesson' || dragged.el === row) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const list = row.parentElement;
+        if (list !== dragged.el.parentElement) return; // no cross-module drops
+        const after = e.clientY - row.getBoundingClientRect().top > row.offsetHeight / 2;
+        list.insertBefore(dragged.el, after ? row.nextSibling : row);
+      });
+      row.addEventListener('drop', e => {
+        e.preventDefault();
+        e.stopPropagation();
+        commitLessonOrder(row.parentElement.dataset.moduleId);
+      });
+    });
+  }
+
+  async function commitModuleOrder() {
+    const ids = [...document.querySelectorAll('#modulesList > .cb-module')].map(el => Number(el.dataset.moduleId));
+    const fd = new FormData();
+    fd.append('action', 'reorder_batch');
+    fd.append('course_id', COURSE_ID);
+    fd.append('order', JSON.stringify(ids));
+    const data = await api('api/modules.php', { method: 'POST', body: fd });
+    if (data.ok) showToast('Ordre des modules mis à jour ✓');
+    else { showToast(data.error || 'Erreur'); await loadModules(); }
+  }
+
+  async function commitLessonOrder(moduleId) {
+    const list = document.querySelector(`.cb-lessons[data-module-id="${moduleId}"]`);
+    if (!list) return;
+    const ids = [...list.querySelectorAll('.cb-lesson')].map(el => Number(el.dataset.lessonId));
+    const fd = new FormData();
+    fd.append('action', 'reorder_batch');
+    fd.append('module_id', moduleId);
+    fd.append('order', JSON.stringify(ids));
+    const data = await api('api/lessons.php', { method: 'POST', body: fd });
+    if (data.ok) showToast('Ordre des leçons mis à jour ✓');
+    else { showToast(data.error || 'Erreur'); await loadModules(); }
   }
 
   async function addModule() {

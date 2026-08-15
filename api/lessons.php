@@ -7,6 +7,7 @@
  * POST action=update  id=.. title=.. content=.. duration_minutes=.. status=..
  * POST action=delete  id=..
  * POST action=reorder id=.. direction=up|down
+ * POST action=reorder_batch module_id=.. order=JSON array of lesson ids (new order, drag-and-drop)
  * POST action=publish id=.. status=draft|published
  */
 
@@ -191,6 +192,51 @@ try {
             if ($neighbor) {
                 $pdo->prepare('UPDATE lessons SET position = ? WHERE id = ?')->execute([$neighbor['position'], $id]);
                 $pdo->prepare('UPDATE lessons SET position = ? WHERE id = ?')->execute([$current['position'], $neighbor['id']]);
+            }
+            echo json_encode(['ok' => true]);
+            exit;
+        }
+
+        if ($action === 'reorder_batch') {
+            $moduleId = (int) ($_POST['module_id'] ?? 0);
+            $order = json_decode($_POST['order'] ?? '[]', true);
+            if (!$moduleId || !is_array($order) || !$order) {
+                http_response_code(422);
+                echo json_encode(['ok' => false, 'error' => 'Données invalides.']);
+                exit;
+            }
+            $order = array_map('intval', $order);
+
+            // Never trust the client's ordering blindly: the submitted id
+            // set must be exactly the set of lessons that actually belong
+            // to this module — not a subset, not ids from another module.
+            $existingStmt = $pdo->prepare('SELECT id FROM lessons WHERE module_id = ?');
+            $existingStmt->execute([$moduleId]);
+            $existingIds = array_map('intval', $existingStmt->fetchAll(PDO::FETCH_COLUMN));
+
+            sort($existingIds);
+            $sortedOrder = $order;
+            sort($sortedOrder);
+            if ($existingIds !== $sortedOrder) {
+                http_response_code(422);
+                echo json_encode(['ok' => false, 'error' => 'La liste de leçons ne correspond pas à ce module.']);
+                exit;
+            }
+
+            $pdo->beginTransaction();
+            try {
+                $tmpStmt = $pdo->prepare('UPDATE lessons SET position = position + 100000 WHERE id = ?');
+                foreach ($order as $id) {
+                    $tmpStmt->execute([$id]);
+                }
+                $finalStmt = $pdo->prepare('UPDATE lessons SET position = ? WHERE id = ?');
+                foreach ($order as $i => $id) {
+                    $finalStmt->execute([$i + 1, $id]);
+                }
+                $pdo->commit();
+            } catch (Throwable $e) {
+                $pdo->rollBack();
+                throw $e;
             }
             echo json_encode(['ok' => true]);
             exit;

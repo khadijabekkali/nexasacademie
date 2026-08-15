@@ -6,6 +6,7 @@
  * POST action=rename  id=.. title=..
  * POST action=delete  id=..
  * POST action=reorder id=.. direction=up|down
+ * POST action=reorder_batch course_id=.. order=JSON array of module ids (new order, drag-and-drop)
  */
 
 require_once __DIR__ . '/../config.php';
@@ -123,6 +124,53 @@ try {
             if ($neighbor) {
                 $pdo->prepare('UPDATE modules SET position = ? WHERE id = ?')->execute([$neighbor['position'], $id]);
                 $pdo->prepare('UPDATE modules SET position = ? WHERE id = ?')->execute([$current['position'], $neighbor['id']]);
+            }
+            echo json_encode(['ok' => true]);
+            exit;
+        }
+
+        if ($action === 'reorder_batch') {
+            $courseId = (int) ($_POST['course_id'] ?? 0);
+            $order = json_decode($_POST['order'] ?? '[]', true);
+            if (!$courseId || !is_array($order) || !$order) {
+                http_response_code(422);
+                echo json_encode(['ok' => false, 'error' => 'Données invalides.']);
+                exit;
+            }
+            $order = array_map('intval', $order);
+
+            // Never trust the client's ordering blindly: the submitted id
+            // set must be exactly the set of modules that actually belong
+            // to this course — not a subset, not ids from another course.
+            $existingStmt = $pdo->prepare('SELECT id FROM modules WHERE course_id = ?');
+            $existingStmt->execute([$courseId]);
+            $existingIds = array_map('intval', $existingStmt->fetchAll(PDO::FETCH_COLUMN));
+
+            sort($existingIds);
+            $sortedOrder = $order;
+            sort($sortedOrder);
+            if ($existingIds !== $sortedOrder) {
+                http_response_code(422);
+                echo json_encode(['ok' => false, 'error' => 'La liste de modules ne correspond pas à ce cours.']);
+                exit;
+            }
+
+            $pdo->beginTransaction();
+            try {
+                // Two-pass update avoids transiently colliding with the
+                // unique/duplicate positions already on the table.
+                $tmpStmt = $pdo->prepare('UPDATE modules SET position = position + 100000 WHERE id = ?');
+                foreach ($order as $id) {
+                    $tmpStmt->execute([$id]);
+                }
+                $finalStmt = $pdo->prepare('UPDATE modules SET position = ? WHERE id = ?');
+                foreach ($order as $i => $id) {
+                    $finalStmt->execute([$i + 1, $id]);
+                }
+                $pdo->commit();
+            } catch (Throwable $e) {
+                $pdo->rollBack();
+                throw $e;
             }
             echo json_encode(['ok' => true]);
             exit;

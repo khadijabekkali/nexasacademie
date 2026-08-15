@@ -36,6 +36,9 @@ if (!$course) {
   .cb-mini-btn{width:26px; height:26px; display:inline-flex; align-items:center; justify-content:center; border-radius:7px; border:1px solid var(--line); background:none; color:var(--text-mid); cursor:pointer;}
   .cb-mini-btn:hover{color:var(--text-hi); border-color:var(--gold);}
   .cb-mini-btn svg{width:13px; height:13px;}
+  .cb-drag-handle{cursor:grab; color:var(--text-low); font-size:15px; line-height:1; user-select:none; padding:0 2px;}
+  .cb-module.dragging, .cb-lesson.dragging{opacity:.4;}
+  .cb-module[draggable="true"], .cb-lesson[draggable="true"]{cursor:default;}
   .upload-row{display:flex; align-items:center; gap:10px; padding:10px; border:1px dashed var(--line); border-radius:9px; margin-bottom:8px; font-size:12.5px;}
   .upload-row .grow{flex:1;}
   .sub-lang-row{display:flex; align-items:center; gap:8px; padding:8px 0; border-bottom:1px solid var(--line-soft); font-size:12.5px;}
