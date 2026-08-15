@@ -9,9 +9,11 @@
  */
 
 require_once __DIR__ . '/../config.php';
+require_once __DIR__ . '/../includes/i18n_content.php';
 
 header('Content-Type: application/json; charset=utf-8');
 $pdo = db();
+$contentLang = effective_content_language();
 
 if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
     http_response_code(405);
@@ -81,7 +83,14 @@ try {
 
     $stmt = $pdo->prepare($sql);
     $stmt->execute($params);
-    echo json_encode(['ok' => true, 'courses' => $stmt->fetchAll()]);
+    $courses = $stmt->fetchAll();
+    foreach ($courses as &$c) {
+        $ct = translated_fields('course', (int) $c['id'], $c, $contentLang);
+        $c['title'] = $ct['title'];
+        $c['short_description'] = $ct['short_description'];
+    }
+    unset($c);
+    echo json_encode(['ok' => true, 'courses' => $courses]);
 } catch (PDOException $e) {
     api_error_response($e, 'api/catalog.php');
 }

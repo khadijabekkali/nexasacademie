@@ -2,6 +2,7 @@
 require_once __DIR__ . '/config.php';
 require_once __DIR__ . '/includes/auth.php';
 require_once __DIR__ . '/includes/csrf.php';
+require_once __DIR__ . '/includes/i18n_content.php';
 
 $currentUser = require_login();
 $currentInitials = user_initials($currentUser['name']);
@@ -13,7 +14,7 @@ $activeNav = 'quiz';
 if (!$quizId) {
     // Listing: every published quiz across the student's enrolled courses.
     $stmt = $pdo->prepare(
-        'SELECT z.id, z.title, z.description, z.passing_score, z.max_attempts, c.title AS course_title,
+        'SELECT z.id, z.title, z.description, z.passing_score, z.max_attempts, c.id AS course_id, c.title AS course_title,
                 (SELECT COUNT(*) FROM quiz_questions q WHERE q.quiz_id = z.id) AS question_count,
                 (SELECT COUNT(*) FROM quiz_attempts a WHERE a.quiz_id = z.id AND a.user_id = ? AND a.submitted_at IS NOT NULL) AS attempts_used,
                 (SELECT MAX(a.passed) FROM quiz_attempts a WHERE a.quiz_id = z.id AND a.user_id = ? AND a.submitted_at IS NOT NULL) AS passed,
@@ -25,10 +26,20 @@ if (!$quizId) {
     );
     $stmt->execute([$currentUser['id'], $currentUser['id'], $currentUser['id'], $currentUser['id']]);
     $quizzes = $stmt->fetchAll();
+    $contentLang = effective_content_language();
+    foreach ($quizzes as &$q) {
+        $qt = translated_fields('quiz', (int) $q['id'], $q, $contentLang);
+        $q['title'] = $qt['title'];
+        $q['description'] = $qt['description'];
+        $q['course_title'] = translated_fields('course', (int) $q['course_id'], ['title' => $q['course_title']], $contentLang)['title'];
+    }
+    unset($q);
+} else {
+    $contentLang = effective_content_language();
 }
 ?>
 <!DOCTYPE html>
-<html lang="fr" dir="ltr">
+<html lang="<?= htmlspecialchars($contentLang) ?>" dir="<?= is_rtl_language($contentLang) ? 'rtl' : 'ltr' ?>">
 <head>
 <script>(function(){try{if(localStorage.getItem('lf_theme')==='light')document.documentElement.setAttribute('data-theme','light');}catch(e){}})();</script>
 <meta charset="UTF-8">

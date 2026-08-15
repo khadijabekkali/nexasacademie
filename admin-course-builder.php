@@ -122,6 +122,11 @@ if (!$course) {
             </p>
             <a href="admin.php" class="btn btn-ghost btn-block btn-sm" onclick="AdminPanel && AdminPanel.editCourse && AdminPanel.editCourse(<?= (int) $course['id'] ?>)">Modifier les informations du cours →</a>
           </div>
+          <div class="card card-pad mt-16">
+            <span class="eyebrow">Traductions (EN / FR / AR)</span>
+            <p style="font-size:12.5px; margin:8px 0 12px;">Le contenu par défaut du cours sert de repli si une langue n'est pas traduite.</p>
+            <button type="button" class="btn btn-ghost btn-block btn-sm" onclick="NexasTranslations.open('course', <?= (int) $course['id'] ?>, <?= json_encode($course['title']) ?>)">🌐 Gérer les traductions du cours</button>
+          </div>
         </div>
       </div>
     </div>
@@ -149,6 +154,7 @@ if (!$course) {
         </div>
         <button type="submit" class="btn btn-gold btn-sm">Enregistrer la leçon</button>
       </form>
+      <button type="button" class="btn btn-ghost btn-sm mt-8" id="lessonTranslationsBtn">🌐 Gérer les traductions de la leçon</button>
 
       <div style="margin-top:20px; padding-top:16px; border-top:1px solid var(--line);">
         <span class="eyebrow">Vidéo de la leçon</span>
@@ -194,6 +200,7 @@ if (!$course) {
         <div class="field"><label>Score de réussite (%)</label><input type="number" id="quizPassingScore" min="0" max="100" value="70"></div>
         <div class="field"><label>Tentatives max (0 = illimité)</label><input type="number" id="quizMaxAttempts" min="0" value="3"></div>
       </div>
+      <button type="button" class="btn btn-ghost btn-sm" id="quizTranslationsBtn" style="display:none;">🌐 Gérer les traductions du quiz</button>
       <div class="modal-actions">
         <button type="button" class="btn btn-ghost" onclick="CourseBuilder.closeQuizModal()">Annuler</button>
         <button type="submit" class="btn btn-gold">Enregistrer</button>
@@ -238,6 +245,18 @@ if (!$course) {
   </div>
 </div>
 
+<!-- ===== Translations modal (shared: course / lesson / quiz) ===== -->
+<div class="modal-overlay" id="translationsModal">
+  <div class="modal-box" style="max-width:600px;">
+    <div class="modal-head">
+      <h3 id="translationsModalTitle">Traductions</h3>
+      <button class="modal-close" onclick="NexasTranslations.close()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+    </div>
+    <div id="translationsStatusRow" class="verify-tabs"></div>
+    <form id="translationsForm"></form>
+  </div>
+</div>
+
 <div class="toast" id="adminToast">
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6 9 17l-5-5"/></svg>
   <span>Enregistré ✓</span>
@@ -248,5 +267,6 @@ if (!$course) {
 <script src="js/main.js"></script>
 <script>window.NEXAS_COURSE_ID = <?= (int) $course['id'] ?>;</script>
 <script src="js/admin-course-builder.js"></script>
+<script src="js/translations-editor.js"></script>
 </body>
 </html>

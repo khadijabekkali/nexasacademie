@@ -15,11 +15,13 @@ require_once __DIR__ . '/../includes/auth.php';
 require_once __DIR__ . '/../includes/csrf.php';
 require_once __DIR__ . '/../includes/progress.php';
 require_once __DIR__ . '/../includes/notifications.php';
+require_once __DIR__ . '/../includes/i18n_content.php';
 
 header('Content-Type: application/json; charset=utf-8');
 $user = require_login_api();
 $pdo = db();
 $method = $_SERVER['REQUEST_METHOD'];
+$contentLang = effective_content_language();
 
 /** Attempts already used by this student for a quiz. */
 function attempts_used(PDO $pdo, int $quizId, int $userId): int
@@ -54,6 +56,9 @@ try {
                  FROM quiz_attempts WHERE quiz_id = ? AND user_id = ? AND submitted_at IS NOT NULL'
             );
             foreach ($quizzes as &$q) {
+                $qt = translated_fields('quiz', (int) $q['id'], $q, $contentLang);
+                $q['title'] = $qt['title'];
+                $q['description'] = $qt['description'];
                 $used = attempts_used($pdo, (int) $q['id'], (int) $user['id']);
                 $bestStmt->execute([$q['id'], $user['id']]);
                 $best = $bestStmt->fetch();
@@ -101,10 +106,20 @@ try {
             // the answer key before submitting.
             $oStmt = $pdo->prepare('SELECT id, option_text FROM quiz_options WHERE question_id = ? ORDER BY position ASC, id ASC');
             foreach ($questions as &$q) {
+                $q['question_text'] = translated_fields('quiz_question', (int) $q['id'], $q, $contentLang)['question_text'];
                 $oStmt->execute([$q['id']]);
-                $q['options'] = $oStmt->fetchAll();
+                $options = $oStmt->fetchAll();
+                foreach ($options as &$o) {
+                    $o['option_text'] = translated_fields('quiz_option', (int) $o['id'], $o, $contentLang)['option_text'];
+                }
+                unset($o);
+                $q['options'] = $options;
             }
             unset($q);
+
+            $quizT = translated_fields('quiz', (int) $quiz['id'], $quiz, $contentLang);
+            $quiz['title'] = $quizT['title'];
+            $quiz['description'] = $quizT['description'];
 
             echo json_encode(['ok' => true, 'quiz' => $quiz, 'questions' => $questions, 'attempt_number' => $used + 1]);
             exit;

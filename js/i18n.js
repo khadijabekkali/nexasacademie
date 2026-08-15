@@ -40,6 +40,11 @@
     });
 
     try { localStorage.setItem(LANG_KEY, lang); } catch (e) { /* ignore */ }
+    // Also mirror the choice into a cookie so server-rendered pages can
+    // resolve database-backed multilingual course/quiz/announcement
+    // content (see includes/i18n_content.php) without a page reload —
+    // purely additive, the client-side UI dictionary above is unchanged.
+    try { document.cookie = 'nexas_lang=' + lang + '; path=/; max-age=31536000; samesite=lax'; } catch (e) { /* ignore */ }
   }
 
   function currentLang() {

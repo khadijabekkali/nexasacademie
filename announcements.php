@@ -2,6 +2,7 @@
 require_once __DIR__ . '/config.php';
 require_once __DIR__ . '/includes/auth.php';
 require_once __DIR__ . '/includes/csrf.php';
+require_once __DIR__ . '/includes/i18n_content.php';
 
 $currentUser = require_login();
 $currentInitials = user_initials($currentUser['name']);
@@ -37,10 +38,18 @@ $stmt = $pdo->prepare($sql);
 $stmt->execute($params);
 $announcements = $stmt->fetchAll();
 
+$contentLang = effective_content_language();
+foreach ($announcements as &$a) {
+    $at = translated_fields('announcement', (int) $a['id'], $a, $contentLang);
+    $a['title'] = $at['title'];
+    $a['body'] = $at['body'];
+}
+unset($a);
+
 $activeNav = 'announcements';
 ?>
 <!DOCTYPE html>
-<html lang="fr" dir="ltr">
+<html lang="<?= htmlspecialchars($contentLang) ?>" dir="<?= is_rtl_language($contentLang) ? 'rtl' : 'ltr' ?>">
 <head>
 <script>(function(){try{if(localStorage.getItem('lf_theme')==='light')document.documentElement.setAttribute('data-theme','light');}catch(e){}})();</script>
 <meta charset="UTF-8">

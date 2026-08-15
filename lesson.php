@@ -3,6 +3,7 @@ require_once __DIR__ . '/config.php';
 require_once __DIR__ . '/includes/auth.php';
 require_once __DIR__ . '/includes/csrf.php';
 require_once __DIR__ . '/includes/progress.php';
+require_once __DIR__ . '/includes/i18n_content.php';
 
 $currentUser = require_login();
 $currentInitials = user_initials($currentUser['name']);
@@ -61,6 +62,14 @@ $siblingStmt = $pdo->prepare(
 $siblingStmt->execute([$currentUser['id'], $lesson['module_id']]);
 $siblings = $siblingStmt->fetchAll();
 
+$contentLang = effective_content_language();
+$t = translated_fields('lesson', $lessonId, $lesson, $contentLang);
+$lesson['module_title'] = translated_fields('module', (int) $lesson['module_id'], ['title' => $lesson['module_title']], $contentLang)['title'];
+foreach ($siblings as &$s) {
+    $s['title'] = translated_fields('lesson', (int) $s['id'], $s, $contentLang)['title'];
+}
+unset($s);
+
 // Recent questions this student has already asked about this lesson.
 $qStmt = $pdo->prepare(
     "SELECT m.body, m.sender_id, m.created_at FROM messages m
@@ -73,14 +82,14 @@ $lessonMessages = $qStmt->fetchAll();
 $activeNav = 'courses';
 ?>
 <!DOCTYPE html>
-<html lang="fr" dir="ltr">
+<html lang="<?= htmlspecialchars($contentLang) ?>" dir="<?= is_rtl_language($contentLang) ? 'rtl' : 'ltr' ?>">
 <head>
 <script>(function(){try{if(localStorage.getItem('lf_theme')==='light')document.documentElement.setAttribute('data-theme','light');}catch(e){}})();</script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'><circle cx='24' cy='24' r='22' fill='%230a0d16' stroke='%23f2a93b' stroke-width='1.6'/><path d='M24 12 L38 17.5 L24 23 L10 17.5 Z' fill='%23f2a93b'/><path d='M17 19.5 L17 25.7 Q24 29.2 31 25.7 L31 19.5' stroke='%23ffc266' stroke-width='1.4' fill='none' stroke-linecap='round'/><circle cx='38' cy='17.5' r='1.4' fill='%23f2a93b'/><path d='M38 17.5 L38 24.2' stroke='%23f2a93b' stroke-width='1.4' stroke-linecap='round'/><path d='M12 33.6 Q24 29.8 36 33.6 L36 37 Q24 33.3 12 37 Z' fill='%23ffffff' fill-opacity='.92'/></svg>">
 <meta name="csrf-token" content="<?= htmlspecialchars(csrf_token()) ?>">
-<title><?= htmlspecialchars($lesson['title']) ?> — Nexas Académie</title>
+<title><?= htmlspecialchars($t['title']) ?> — Nexas Académie</title>
 <link rel="stylesheet" href="css/style.css">
 <style>
   .lesson-shell-v2{display:grid; grid-template-columns:2fr 1fr; gap:22px; align-items:start;}
@@ -109,7 +118,7 @@ $activeNav = 'courses';
 
     <div class="app-body">
       <div class="flex items-center gap-12 mb-16">
-        <h2 style="font-size:20px;"><?= htmlspecialchars($lesson['title']) ?></h2>
+        <h2 style="font-size:20px;"><?= htmlspecialchars($t['title']) ?></h2>
         <?php if ($isDone): ?><span class="badge badge-green">✓ Terminé</span><?php endif; ?>
       </div>
 
@@ -138,8 +147,8 @@ $activeNav = 'courses';
             <?php endif; ?>
           </div>
 
-          <?php if ($lesson['content']): ?>
-          <p style="font-size:14.5px; max-width:640px; margin-top:18px;"><?= nl2br(htmlspecialchars($lesson['content'])) ?></p>
+          <?php if ($t['content']): ?>
+          <p style="font-size:14.5px; max-width:640px; margin-top:18px;"><?= nl2br(htmlspecialchars($t['content'])) ?></p>
           <?php endif; ?>
 
           <?php if ($lessonResources): ?>

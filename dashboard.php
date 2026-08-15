@@ -3,6 +3,7 @@ require_once __DIR__ . '/config.php';
 require_once __DIR__ . '/includes/auth.php';
 require_once __DIR__ . '/includes/csrf.php';
 require_once __DIR__ . '/includes/progress.php';
+require_once __DIR__ . '/includes/i18n_content.php';
 
 $currentUser = require_login();
 $currentInitials = user_initials($currentUser['name']);
@@ -31,7 +32,7 @@ $totalLessons = (int) $totalLessonsStmt->fetchColumn();
 
 // Upcoming: next unfinished published lesson per enrolled course.
 $upcomingStmt = $pdo->prepare(
-    'SELECT l.id, l.title, c.title AS course_title
+    'SELECT l.id, l.title, c.id AS course_id, c.title AS course_title
      FROM lessons l
      JOIN modules m ON m.id = l.module_id
      JOIN courses c ON c.id = m.course_id
@@ -44,13 +45,30 @@ $upcomingStmt->execute([$currentUser['id'], $currentUser['id']]);
 $upcoming = $upcomingStmt->fetchAll();
 
 $annStmt = $pdo->prepare(
-    '(SELECT title, body, created_at FROM announcements WHERE course_id IS NULL AND status = "published")
+    '(SELECT id, title, body, created_at FROM announcements WHERE course_id IS NULL AND status = "published")
      UNION
-     (SELECT title, body, created_at FROM announcements WHERE course_id IN (SELECT course_id FROM enrollments WHERE user_id = ?) AND status = "published")
+     (SELECT id, title, body, created_at FROM announcements WHERE course_id IN (SELECT course_id FROM enrollments WHERE user_id = ?) AND status = "published")
      ORDER BY created_at DESC LIMIT 3'
 );
 $annStmt->execute([$currentUser['id']]);
 $announcements = $annStmt->fetchAll();
+
+$contentLang = effective_content_language();
+foreach ($myCourses as &$c) {
+    $c['title'] = translated_fields('course', (int) $c['id'], $c, $contentLang)['title'];
+}
+unset($c);
+foreach ($upcoming as &$u) {
+    $u['title'] = translated_fields('lesson', (int) $u['id'], $u, $contentLang)['title'];
+    $u['course_title'] = translated_fields('course', (int) $u['course_id'], ['title' => $u['course_title']], $contentLang)['title'];
+}
+unset($u);
+foreach ($announcements as &$a) {
+    $at = translated_fields('announcement', (int) $a['id'], $a, $contentLang);
+    $a['title'] = $at['title'];
+    $a['body'] = $at['body'];
+}
+unset($a);
 
 $adminId = admin_user_id();
 $unreadStmt = $pdo->prepare('SELECT COUNT(*) FROM messages WHERE sender_id = ? AND recipient_id = ? AND is_read = 0');
@@ -60,7 +78,7 @@ $unreadMessages = (int) $unreadStmt->fetchColumn();
 $activeNav = 'dashboard';
 ?>
 <!DOCTYPE html>
-<html lang="fr" dir="ltr">
+<html lang="<?= htmlspecialchars($contentLang) ?>" dir="<?= is_rtl_language($contentLang) ? 'rtl' : 'ltr' ?>">
 <head>
 <script>(function(){try{if(localStorage.getItem('lf_theme')==='light')document.documentElement.setAttribute('data-theme','light');}catch(e){}})();</script>
 <meta charset="UTF-8">

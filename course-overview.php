@@ -3,6 +3,7 @@ require_once __DIR__ . '/config.php';
 require_once __DIR__ . '/includes/auth.php';
 require_once __DIR__ . '/includes/csrf.php';
 require_once __DIR__ . '/includes/progress.php';
+require_once __DIR__ . '/includes/i18n_content.php';
 
 $currentUser = require_login();
 $currentInitials = user_initials($currentUser['name']);
@@ -33,6 +34,9 @@ if ($enrolled) {
     recompute_course_progress($currentUser['id'], $courseId);
 }
 
+$contentLang = effective_content_language();
+$t = translated_fields('course', $courseId, $course, $contentLang);
+
 $modStmt = $pdo->prepare('SELECT id, title, position FROM modules WHERE course_id = ? ORDER BY position ASC, id ASC');
 $modStmt->execute([$courseId]);
 $modulesList = $modStmt->fetchAll();
@@ -46,9 +50,11 @@ $lessonStmt = $pdo->prepare(
 $totalLessons = 0;
 $doneLessons = 0;
 foreach ($modulesList as &$mod) {
+    $mod['title'] = translated_fields('module', (int) $mod['id'], $mod, $contentLang)['title'];
     $lessonStmt->execute([$currentUser['id'], $mod['id']]);
     $mod['lessons'] = $lessonStmt->fetchAll();
-    foreach ($mod['lessons'] as $l) {
+    foreach ($mod['lessons'] as &$l) {
+        $l['title'] = translated_fields('lesson', (int) $l['id'], $l, $contentLang)['title'];
         if ($l['status'] === 'published' || is_admin_role($currentUser['role'])) {
             $totalLessons++;
             if ($l['done']) {
@@ -56,6 +62,7 @@ foreach ($modulesList as &$mod) {
             }
         }
     }
+    unset($l);
 }
 unset($mod);
 
@@ -68,14 +75,14 @@ $courseResources = $resStmt->fetchAll();
 $activeNav = 'courses';
 ?>
 <!DOCTYPE html>
-<html lang="fr" dir="ltr">
+<html lang="<?= htmlspecialchars($contentLang) ?>" dir="<?= is_rtl_language($contentLang) ? 'rtl' : 'ltr' ?>">
 <head>
 <script>(function(){try{if(localStorage.getItem('lf_theme')==='light')document.documentElement.setAttribute('data-theme','light');}catch(e){}})();</script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'><circle cx='24' cy='24' r='22' fill='%230a0d16' stroke='%23f2a93b' stroke-width='1.6'/><path d='M24 12 L38 17.5 L24 23 L10 17.5 Z' fill='%23f2a93b'/><path d='M17 19.5 L17 25.7 Q24 29.2 31 25.7 L31 19.5' stroke='%23ffc266' stroke-width='1.4' fill='none' stroke-linecap='round'/><circle cx='38' cy='17.5' r='1.4' fill='%23f2a93b'/><path d='M38 17.5 L38 24.2' stroke='%23f2a93b' stroke-width='1.4' stroke-linecap='round'/><path d='M12 33.6 Q24 29.8 36 33.6 L36 37 Q24 33.3 12 37 Z' fill='%23ffffff' fill-opacity='.92'/></svg>">
 <meta name="csrf-token" content="<?= htmlspecialchars(csrf_token()) ?>">
-<title><?= htmlspecialchars($course['title']) ?> — Nexas Académie</title>
+<title><?= htmlspecialchars($t['title']) ?> — Nexas Académie</title>
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
@@ -90,8 +97,8 @@ $activeNav = 'courses';
     </div>
 
     <div class="app-body">
-      <h2 style="font-size:22px; margin-bottom:4px;"><?= htmlspecialchars($course['title']) ?></h2>
-      <p style="font-size:13.5px; margin-bottom:20px; max-width:640px;"><?= htmlspecialchars($course['short_description'] ?: $course['description'] ?: '') ?></p>
+      <h2 style="font-size:22px; margin-bottom:4px;"><?= htmlspecialchars($t['title']) ?></h2>
+      <p style="font-size:13.5px; margin-bottom:20px; max-width:640px;"><?= htmlspecialchars($t['short_description'] ?: '') ?></p>
 
       <?php if (!$enrolled): ?>
         <div class="card card-pad" style="margin-bottom:24px; display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap;">

@@ -161,6 +161,9 @@
     renderSubtitles(data.subtitles, l.video_id);
     renderLessonResources(data.resources);
 
+    const transBtn = document.getElementById('lessonTranslationsBtn');
+    if (transBtn) transBtn.onclick = () => window.NexasTranslations.open('lesson', l.id, l.title);
+
     document.getElementById('lessonModal').classList.add('open');
   }
   function closeLessonModal() { document.getElementById('lessonModal').classList.remove('open'); currentLessonId = null; }
@@ -396,6 +399,7 @@
     document.getElementById('quizForm').reset();
     document.getElementById('quizId').value = '';
     populateQuizSelects('', '');
+    document.getElementById('quizTranslationsBtn').style.display = 'none';
     document.getElementById('quizModal').classList.add('open');
   }
 
@@ -409,6 +413,9 @@
     document.getElementById('quizPassingScore').value = q.passing_score;
     document.getElementById('quizMaxAttempts').value = q.max_attempts;
     populateQuizSelects(q.module_id || '', q.lesson_id || '');
+    const transBtn = document.getElementById('quizTranslationsBtn');
+    transBtn.style.display = '';
+    transBtn.onclick = () => window.NexasTranslations.open('quiz', q.id, q.title);
     document.getElementById('quizModal').classList.add('open');
   }
   function closeQuizModal() { document.getElementById('quizModal').classList.remove('open'); }
