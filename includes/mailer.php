@@ -53,9 +53,19 @@ function send_mail(string $to, string $subject, string $body): bool
     $ok = @mail($to, $subject, $body, implode("\r\n", $headers));
 
     if (!$ok) {
-        // No local MTA configured — don't fail the request, just log it
-        // so verification/reset links are still reachable during dev.
-        error_log("[mailer] Could not send via mail() to {$to} — subject: {$subject}\n{$body}");
+        // No local MTA configured — don't fail the request. In
+        // development, log the full body so verification/reset links
+        // (which the body contains) are still reachable without a real
+        // mail server. In production, never write a token-bearing body
+        // to a log file — logs/.htaccess blocks direct web access, but
+        // that's Apache-only (nginx ignores .htaccess entirely, per the
+        // note in the root .htaccess) and anyone with log/shell access
+        // shouldn't be able to read live reset/verification tokens.
+        if (APP_ENV === 'production') {
+            error_log("[mailer] Could not send via mail() to {$to} — subject: {$subject} (SMTP_HOST not configured and no local MTA; body withheld from logs in production)");
+        } else {
+            error_log("[mailer] Could not send via mail() to {$to} — subject: {$subject}\n{$body}");
+        }
     }
 
     return true;
