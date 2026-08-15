@@ -180,6 +180,11 @@ function attempt_login(string $email, string $password): array
         $user['must_change_password'] = 1;
     }
 
+    // Issue a fresh session ID at the moment of privilege change
+    // (anonymous -> authenticated) so a session ID an attacker may have
+    // fixed/observed before login can never be reused post-login.
+    session_regenerate_id(true);
+
     $_SESSION['user_id']   = (int) $user['id'];
     $_SESSION['user_name'] = $user['name'];
     $_SESSION['user_email'] = $user['email'];
@@ -257,6 +262,10 @@ function complete_google_login(string $googleId, string $email, string $name): a
     if ($user['status'] !== 'active') {
         return ['ok' => false, 'error' => 'Ce compte est désactivé. Contactez un administrateur.'];
     }
+
+    // Same session-fixation protection as attempt_login() — a fresh
+    // session ID at the point of authentication.
+    session_regenerate_id(true);
 
     $_SESSION['user_id']   = (int) $user['id'];
     $_SESSION['user_name'] = $user['name'];

@@ -1,151 +1,165 @@
-# Nexas Académie — Installation (PHP + MySQL)
+# Nexas Académie — Setup & Feature Guide
 
-This site runs on a real PHP + MySQL backend: authentication, the admin
-panel (users/courses/verifications), course content uploads, messaging,
-and task submissions all read and write to a MySQL database — nothing is
-faked with localStorage anymore.
+Nexas Académie is a PHP + MySQL/MariaDB LMS. It has **no Composer
+dependencies and no framework** — every integration (SMTP, Google OAuth,
+Stripe, PayPal) is a small zero-dependency client built on PHP's own
+`stream_socket_client()`/`file_get_contents()` + `stream_context_create()`.
+This document covers installation and documents every feature currently
+implemented against the real database — nothing described below is a
+mock or a placeholder.
 
-## Requirements
-- PHP 8.1+ with the **PDO MySQL**, **mbstring**, and **fileinfo** extensions
-  (all enabled by default on XAMPP / WAMP / MAMP / most shared hosting)
-- MySQL 5.7+ or MySQL 8
-- For real verification/password-reset emails to actually be delivered:
-  either `SMTP_HOST` set in `.env` (recommended — see below, no local mail
-  server needed), or a locally configured MTA for PHP's `mail()` to talk
-  to. Without either, links are still generated correctly and written to
-  the PHP error log instead, so the flows keep working during local dev.
+---
 
-## 1. Create the database
+## 1. Requirements
+
+- **PHP 8.1+** with these extensions (all enabled by default on most
+  hosting, XAMPP/WAMP/MAMP, and Docker's official `php` images):
+  - `pdo_mysql` — the only database driver used (see `config.php::db()`);
+    all queries go through `PDO` prepared statements.
+  - `mbstring` — used for length checks on user-supplied text
+    (`mb_strlen()`) so multi-byte content isn't truncated incorrectly.
+  - `fileinfo` — real content-type sniffing on every upload
+    (`includes/uploads.php`), never trusting the client-supplied
+    extension or `Content-Type`.
+  - `openssl` — TLS for SMTP `STARTTLS`/implicit-TLS
+    (`includes/mailer.php`) and HTTPS requests to Google/Stripe/PayPal
+    (`includes/http_client.php`), all done over PHP's own encrypted
+    stream wrappers — no `curl` extension required.
+  - `session` (standard, always available) — cookie-based auth.
+- **MySQL 8.0+ or MariaDB 10.4+.** All migrations use InnoDB-only
+  syntax; the app assumes real foreign-key enforcement (every table is
+  InnoDB — verified via `information_schema.TABLES`).
+- **Apache with `mod_rewrite`** (recommended) or **nginx** — both are
+  supported; see [Web server hardening](#web-server-hardening) for the
+  nginx-equivalent of the shipped `.htaccess` rules.
+- **HTTPS in production.** The session cookie's `Secure` flag turns on
+  automatically once the request is detected as HTTPS (`config.php`,
+  also honors `X-Forwarded-Proto` behind a reverse proxy) — plain HTTP
+  still works for local development, so nothing breaks on `localhost`.
+- Outgoing network access to `smtp.<yourprovider>.com`, and — only if
+  you enable them — `oauth2.googleapis.com`/`www.googleapis.com`,
+  `api.stripe.com`, and `api-m.paypal.com` (or `api-m.sandbox.paypal.com`).
+
+---
+
+## 2. Install the database
 
 ```bash
 mysql -u root -p < db/schema.sql
 ```
 
-This creates the `nexas_academie` database, all tables, seeds it with
-demo users/courses/tasks/verifications, **and creates the `nexas_user`
-MySQL account** that `config.php` expects by default — so this one command
-is all you need on a fresh install.
+This single command creates the `nexas_academie` database, every table
+(38+, see [Database schema](#database-schema) below), the `nexas_user`
+MySQL account `config.php` expects by default, and seeds a demo Admin +
+two demo students. A fresh install never needs the files in
+`db/migrations/` — `schema.sql` already includes everything they add.
 
-## 2. Configure the connection & secrets
+### Upgrading an existing install
 
-Copy `.env.example` to `.env` and fill in your real values for local dev
-(`.env` is git-ignored and loaded automatically by `config.php`):
+Run every migration **in order** — all are additive and idempotent
+(safe to re-run, never touch existing student/course/enrollment data):
+
+```bash
+mysql -u root -p nexas_academie < db/migrations/2026_08_11_lms_upgrade.sql
+mysql -u root -p nexas_academie < db/migrations/2026_08_12_security_notifications.sql
+mysql -u root -p nexas_academie < db/migrations/2026_08_12_contact_messages.sql
+mysql -u root -p nexas_academie < db/migrations/2026_08_13_rate_limiting.sql
+mysql -u root -p nexas_academie < db/migrations/2026_08_13_admin_security.sql
+mysql -u root -p nexas_academie < db/migrations/2026_08_13_phase2_features.sql
+mysql -u root -p nexas_academie < db/migrations/2026_08_13_phase3_i18n_payments.sql
+```
+
+`2026_08_13_phase2_features.sql` adds Google OAuth linkage, bank-transfer
+payments, the quiz engine, and the community forum. `2026_08_13_phase3_i18n_payments.sql`
+adds the online-payment provider columns/tables and every `*_translations`
+table for multilingual content.
+
+---
+
+## 3. Configure environment variables
 
 ```bash
 cp .env.example .env
 ```
 
-```env
-DB_HOST=localhost
-DB_NAME=nexas_academie
-DB_USER=nexas_user
-DB_PASS=nexas_pass_2026
-MAIL_FROM=no-reply@nexasacademie.com
-MAIL_FROM_NAME=Nexas Académie
-APP_BASE_URL=http://localhost:8000
-SMTP_HOST=
-APP_ENV=production
-```
+`config.php` reads real environment variables first (`getenv()`) and
+only falls back to `.env` — a `.env` file is a **local-dev convenience
+only**; in production, set these on the host/process manager instead
+and never ship a `.env` file. `.env` is git-ignored.
 
-In production, set these as real environment variables on your host
-instead of shipping a `.env` file — `config.php` reads `getenv()` first
-and only falls back to `.env`/hardcoded defaults for local convenience.
+Every variable the app reads, with no real values:
 
-### Real email delivery (SMTP)
+| Variable | Required | Purpose |
+|---|---|---|
+| `DB_HOST`, `DB_NAME`, `DB_USER`, `DB_PASS` | Yes | MySQL/MariaDB connection. Defaults match `db/schema.sql`'s seeded account. |
+| `MAIL_FROM`, `MAIL_FROM_NAME` | Yes | From-address on every outgoing email. |
+| `APP_BASE_URL` | Recommended | Used to build absolute links (email verification, password reset, OAuth redirect). Falls back to the current request's scheme+host if blank. |
+| `APP_ENV` | Yes | `production` (default) hides PHP errors from visitors and only logs them; `development` shows them inline. **Never leave as `development` on a real deployment.** |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS` | Optional | See [Email delivery](#email-delivery). Leave `SMTP_HOST` blank to fall back to PHP's `mail()`. |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI` | Optional | See [Google OAuth login](#google-oauth-login). Leave blank to keep the feature disabled. |
+| `PAYMENT_PROVIDER` | Optional | `stripe` or `paypal` — see [Online payments](#online-payments). Blank = bank transfer only. |
+| `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | Optional | Required together if `PAYMENT_PROVIDER=stripe`. |
+| `PAYPAL_CLIENT_ID`, `PAYPAL_CLIENT_SECRET`, `PAYPAL_WEBHOOK_ID`, `PAYPAL_MODE` | Optional | Required together (except `PAYPAL_MODE`, defaults to `sandbox`) if `PAYMENT_PROVIDER=paypal`. |
 
-`includes/mailer.php` speaks SMTP directly (no Composer/PHPMailer
-dependency) whenever `SMTP_HOST` is set — point it at your host's mailbox,
-or any provider (SendGrid, Mailgun, Amazon SES, Gmail SMTP relay, etc.):
+A provider integration (Google OAuth, Stripe, PayPal) only actually
+activates once **every** credential it needs is present — an
+incomplete or missing config silently disables the button/flow instead
+of half-working, and none of these credentials are ever logged or sent
+to the browser.
 
-```env
-SMTP_HOST=smtp.yourprovider.com
-SMTP_PORT=587
-SMTP_SECURE=tls
-SMTP_USER=you@yourdomain.com
-SMTP_PASS=your-smtp-password
-```
+---
 
-Leave `SMTP_HOST` blank to fall back to PHP's `mail()` instead. Either
-way, a failed send never blocks the request — it's logged and the user
-still sees the generic "check your email" message.
-
-### Google login ("Continuer avec Google")
-
-`includes/oauth.php` implements the OAuth 2.0 authorization-code flow
-directly (no Google API client library — same zero-dependency approach
-as `includes/mailer.php`'s SMTP client). To enable it:
-
-1. In [Google Cloud Console](https://console.cloud.google.com/apis/credentials),
-   create an OAuth 2.0 Client ID (type: Web application).
-2. Add an **Authorized redirect URI**: `https://yourdomain.com/google-callback.php`
-   (or `http://localhost:8000/google-callback.php` for local dev) — this
-   must exactly match `GOOGLE_REDIRECT_URI` below, or Google's default of
-   `APP_BASE_URL` + `/google-callback.php`.
-3. Set in `.env` / real environment variables:
-
-```env
-GOOGLE_CLIENT_ID=your-client-id.apps.googleusercontent.com
-GOOGLE_CLIENT_SECRET=your-client-secret
-```
-
-Leave both blank to keep the feature disabled — `google-login.php` and
-`google-callback.php` both check `google_oauth_configured()` first and
-redirect back to `login.php`/`register.php` with a clear "not configured"
-message instead of attempting a broken OAuth handshake. The client
-secret is only ever used server-side in the authorization-code exchange
-(`google_oauth_exchange_code()`) — it's never sent to the browser or
-logged. Identity is never trusted from the client: the callback only
-acts on the profile Google's own `userinfo` endpoint returns for the
-access token issued during that server-to-server exchange, and only
-after checking `email_verified`. The `state` parameter (a random,
-session-bound, single-use, 10-minute-lifetime token) is validated
-before the authorization code is ever used, guarding the handshake
-against CSRF the same way `includes/csrf.php`'s token guards regular
-form submissions.
-
-### APP_ENV
-
-`APP_ENV=production` (the default) hides PHP errors from visitors and
-only logs them. Set `APP_ENV=development` locally if you want errors
-displayed inline for debugging — never leave it as `development` on a
-real deployment.
-
-## 3. Run it
-
-Point your web server's document root at this folder, or for quick local
-testing use PHP's built-in server:
+## 4. Run it
 
 ```bash
 php -S localhost:8000
 ```
 
-Then visit `http://localhost:8000/index.php`.
+Then visit `http://localhost:8000/index.php`. For a real deployment,
+point your web server's document root at this folder instead.
 
-Large video uploads need PHP's own limits raised to match
-`includes/uploads.php` (1 GB video / 100 MB resource caps) — `.user.ini`
-in the project root does this automatically for PHP-FPM/CGI. If you're on
-Apache with `mod_php`, set the same `upload_max_filesize`/`post_max_size`
-in `php.ini` or a `<Directory>` block instead, since `.user.ini` is
-ignored by `mod_php`.
+### File upload / PHP config limits
+
+`includes/uploads.php` caps uploads per kind: **1 GB** for lesson
+videos, **100 MB** for resources, **10 MB** for payment proofs, **8 MB**
+for thumbnails, **5 MB** for subtitles. `.user.ini` in the project root
+raises PHP's own `upload_max_filesize`/`post_max_size` to `1100M`,
+`max_execution_time`/`max_input_time` to `300`s, and `memory_limit` to
+`256M` — sized to comfortably fit the app's own largest allowed upload,
+not blindly maxed out. `.user.ini` only applies under PHP-FPM/CGI; on
+Apache with `mod_php` set the same values in `php.ini` or a
+`<Directory>` block instead.
+
+### Session / cookie config
+
+`config.php` sets the session cookie with `HttpOnly=true`,
+`SameSite=Lax` always, and `Secure` automatically once the request is
+detected as HTTPS (including behind a reverse proxy via
+`X-Forwarded-Proto`) — so the same code works unmodified on `localhost`
+HTTP during development and on a real HTTPS domain in production.
 
 ### Web server hardening
 
-On Apache, `.htaccess` (root), `includes/.htaccess`, `db/.htaccess`, and
-`logs/.htaccess` already block direct access to secrets/config/internal
-files/logs (`.env`, `config.php`, `includes/*.php`, `db/*.sql`,
-`logs/*.log`, `.git`) and set basic security headers plus
-directory-listing denial. `uploads/.htaccess` does the same for the
-uploads tree, in addition to `includes/uploads.php` writing a
-script-execution-denying `.htaccess` into every per-course upload
-subfolder as it's created.
+On **Apache**, the root `.htaccess` (plus `includes/.htaccess`,
+`db/.htaccess`, `logs/.htaccess`, `uploads/.htaccess`) already:
+- Denies direct access to `.env*`, `config.php`, `.git`, `.user.ini`,
+  and any dotfile.
+- 404s any request under `/db/`, `/includes/`, or `/logs/`.
+- Blocks script execution and denies direct access to everything under
+  `/uploads/` — every upload/download goes through `files/serve.php`
+  instead, which enforces authentication and ownership server-side.
+- Disables directory listing and sets baseline security headers
+  (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`,
+  `Permissions-Policy`).
+- Has a commented-out HTTP→HTTPS redirect block — uncomment it once
+  DNS + a real TLS certificate are live for your domain.
 
-If you're on **nginx** instead, `.htaccess` files are ignored — add the
-equivalent to your server block:
+**nginx ignores `.htaccess` entirely.** Add the equivalent to your
+server block:
 
 ```nginx
-location ~ ^/(\.env.*|\.user\.ini|\.gitignore|config\.php)$ { deny all; }
+location ~ ^/(\.env.*|\.user\.ini|\.gitignore|\.git|config\.php)$ { deny all; }
 location ~ ^/(includes|db|logs)/ { deny all; }
-location ~ /\.git { deny all; }
 location /uploads/ {
     location ~ \.php$ { deny all; }
 }
@@ -156,30 +170,257 @@ add_header Referrer-Policy "strict-origin-when-cross-origin" always;
 add_header Permissions-Policy "geolocation=(), microphone=(), camera=()" always;
 ```
 
-## Architecture: Admin = the only Mentor
+---
+
+## 5. Email delivery
+
+`includes/mailer.php` sends verification and password-reset emails.
+With `SMTP_HOST` set, it speaks SMTP directly over an encrypted socket
+(`STARTTLS` on 587 or implicit TLS on 465, `AUTH LOGIN` if
+`SMTP_USER`/`SMTP_PASS` are set) — no PHPMailer/Composer dependency:
+
+```env
+SMTP_HOST=smtp.yourprovider.com
+SMTP_PORT=587
+SMTP_SECURE=tls
+SMTP_USER=you@yourdomain.com
+SMTP_PASS=your-smtp-password
+```
+
+Leave `SMTP_HOST` blank to fall back to PHP's `mail()` (needs a local
+MTA). Either way, a failed send **never blocks the request** — the
+underlying action (registration, password reset) always succeeds from
+the user's point of view, and the failure is logged server-side instead.
+In `APP_ENV=production`, that log entry deliberately **omits the email
+body** (which would otherwise contain the live verification/reset
+token) — only the recipient and subject are logged. In
+`APP_ENV=development`, the full body is logged too, since local setups
+routinely have no MTA and the link needs to be reachable somewhere.
+SMTP credentials are only ever read server-side via `getenv()` and are
+never sent to the client or written to any log.
+
+---
+
+## 6. Google OAuth login
+
+`includes/oauth.php` implements the OAuth 2.0 authorization-code flow
+directly. To enable it:
+
+1. In [Google Cloud Console](https://console.cloud.google.com/apis/credentials),
+   create an OAuth 2.0 Client ID (type: Web application).
+2. Add an **Authorized redirect URI**:
+   `https://yourdomain.com/google-callback.php` (or
+   `http://localhost:8000/google-callback.php` for local dev) — must
+   exactly match `GOOGLE_REDIRECT_URI` below, or the default of
+   `APP_BASE_URL` + `/google-callback.php`.
+3. Set:
+
+```env
+GOOGLE_CLIENT_ID=your-client-id.apps.googleusercontent.com
+GOOGLE_CLIENT_SECRET=your-client-secret
+```
+
+Leave both blank to keep the button disabled — `google-login.php` and
+`google-callback.php` check `google_oauth_configured()` first and show
+a clear "not configured" message instead of a broken flow. The client
+secret is only ever used server-side in the authorization-code
+exchange; identity is never trusted from the client — the callback
+only acts on the profile Google's own `userinfo` endpoint returns for
+the access token issued during that server-to-server exchange, and
+only after checking `email_verified`. The `state` parameter (random,
+session-bound, single-use, 10-minute lifetime) guards the handshake
+against CSRF the same way `includes/csrf.php` guards regular forms. An
+account signing in with Google for the first time is linked by email
+to any existing account, or created fresh with `email_verified = 1`
+(Google already verified it).
+
+---
+
+## 7. Online payments
+
+Bank transfer is **always available** and needs no configuration:
+Student uploads a proof file → payment sits `pending` → Admin reviews
+it in the Payments tab → Approve enrolls the student (or Reject with
+feedback). This flow is untouched by the online-provider config below.
+
+To additionally offer online card/PayPal payment, set:
+
+```env
+PAYMENT_PROVIDER=stripe   # or: paypal
+```
+
+...and fill in every credential that provider needs (see the table in
+[§3](#3-configure-environment-variables)). Only a provider with a
+complete credential set actually shows a "Pay online" button on
+`payment.php` — an incomplete config silently leaves bank transfer as
+the only option, it never half-activates.
+
+**Critical design point:** a successful client-side redirect back from
+Stripe Checkout or a PayPal approval **never by itself marks a payment
+as paid**. `payment.php`'s return handler re-reads the payment's actual
+status from MySQL and shows whatever it finds — completion is only
+ever recorded server-side, from the provider's own webhook:
+
+- **Stripe** — `api/stripe-webhook.php` verifies the `Stripe-Signature`
+  header with an HMAC-SHA256 computed from `STRIPE_WEBHOOK_SECRET`
+  (implemented locally, no Stripe SDK) before trusting anything in the
+  payload, and rejects events older than 5 minutes.
+- **PayPal** — `api/paypal-webhook.php` verifies each event via a
+  server-to-server call to PayPal's own webhook-verification endpoint
+  (PayPal doesn't support local HMAC verification the way Stripe does).
+
+Both webhooks are idempotent: a `payment_events` table
+(`UNIQUE(provider, event_id)`) makes replayed/duplicate webhook
+deliveries a no-op instead of double-processing an enrollment. The
+course price is always re-read from MySQL when creating a checkout
+session/order — never trusted from the client. Enrollment activation
+runs inside a database transaction with `SELECT ... FOR UPDATE` row
+locking to prevent a race between a duplicate webhook delivery and a
+manual admin action.
+
+Payment proof files (bank transfer) are stored under
+`uploads/courses/{course_id}/payment_proof/` with a random filename and
+are **never directly downloadable** — `files/serve.php?type=payment_proof&id=`
+is the only path to them, and it only serves the file to the Admin or
+the student who submitted that specific payment.
+
+---
+
+## 8. Multilingual course content (EN / FR / AR)
+
+The app has **two independent translation layers** — don't confuse them:
+
+1. **Static UI strings** (`js/i18n.js`/`js/translations.js`,
+   `data-i18n` attributes) — button labels, nav items, etc. Client-side,
+   `localStorage`-backed, unchanged by this feature.
+2. **Database-sourced content** (course/module/lesson/quiz/announcement
+   text) — server-side, resolved per-request from `includes/i18n_content.php`.
+
+For the second layer, every translatable entity has its **own base
+columns** (the always-present default-language content, whatever
+language the Admin originally typed it in — typically French) plus an
+**optional overlay table** for each language actually translated —
+`course_translations`, `module_translations`, `lesson_translations`,
+`quiz_translations`, `quiz_question_translations`,
+`quiz_option_translations`, `announcement_translations`, each
+`UNIQUE(entity_id, language_code)`. The schema is **not** duplicated
+three times — a course with zero translations still renders correctly
+in every language, from its base columns.
+
+**Fallback chain** for every field: requested language → English (if
+the requested language isn't French) → the base column. French, being
+the base language itself, falls straight to the base column rather
+than through an English translation row.
+
+The visitor's chosen content language comes from a `nexas_lang` cookie
+(set by `js/i18n.js` whenever the FR/EN/AR switcher is used — the same
+UI action drives both translation layers). Arabic renders the page with
+`<html lang="ar" dir="rtl">` automatically; French/English stay `ltr`.
+
+**Admin UI:** the course builder has a "Traductions" button on courses,
+lessons, and quizzes (`js/translations-editor.js`, backed by the single
+generic `api/translations.php` endpoint — not duplicated per entity
+type) showing EN/FR/AR status (✓/✗) and a per-language edit form.
+Leaving a language's fields blank removes that language's overlay row
+instead of storing empty values, so the fallback chain takes over again.
+
+---
+
+## 9. What's implemented
+
+### Authentication
+- Registration with email verification (signed, single-use, 24h-expiring
+  token), login, logout, forced password change (`must_change_password`
+  flag — set on every Admin-created account and self-healing on any
+  account still using a previously-published demo password).
+- Password reset via single-use, 1h-expiring, hashed-at-rest tokens;
+  the request step always shows the same generic message regardless of
+  whether the email exists, to avoid account-existence leaks.
+- Google OAuth login (see §6), linked by email to an existing account
+  or creating a new one.
+- Rate limiting: login (5 failures/15min lockout, per email+IP),
+  registration (6/hour), password-reset requests (4/30min) — all
+  server-side (`action_attempts`/`login_attempts` tables), unbypassable
+  via client JS.
+- Sessions are regenerated on login/logout, cookies are
+  `HttpOnly`+`SameSite=Lax`+conditionally `Secure`.
+
+### Learning
+- Course → Module → Lesson structure, built in the admin course
+  builder; lessons carry a video (with multi-language subtitles) and/or
+  downloadable resources.
+- **Drag-and-drop reordering** of modules and lessons in the course
+  builder (native HTML5 DnD, no external library) — always re-validated
+  server-side (`api/modules.php`/`api/lessons.php`, `action=reorder_batch`)
+  against the actual DB rows for that course/module before touching any
+  position, so a tampered client ordering can never move an item into
+  someone else's course. The original up/down buttons remain as a
+  working fallback.
+- Progress tracking: marking a lesson complete recomputes the course's
+  `enrollments.progress_percent` from real `lesson_progress` rows.
+- Task submissions + mentor review (`task.php` → `mentor-review.php`).
+- **Quizzes**: multiple-choice, per-quiz passing score and max
+  attempts, scored entirely server-side from `quiz_options.is_correct`
+  (the client never receives the answer key before submitting, and
+  never sends a score). A passed quiz tied to a lesson auto-completes
+  that lesson.
+- Certificates, generated once a course reaches 100% progress.
+
+### Payments
+- Bank transfer (always on): proof upload → pending → Admin review →
+  approve/reject → enrollment.
+- Online payments via Stripe or PayPal (optional, see §7).
+
+### Multilingual content
+- See §8.
+
+### Notifications
+- A shared bell (`includes/notif-bell.php` + `js/notifications.js`) is
+  included on **every** student page (dashboard, courses, lesson, task,
+  progress, resources, certificate, messages, community, announcements,
+  settings, quiz, payment) — one partial, never duplicated markup.
+  Shows unread count, dropdown, mark-one/mark-all read, polls every 30s.
+  `api/notifications.php` scopes every query to the logged-in user's own
+  `user_id` — no cross-user leakage.
+
+### Community
+- One forum per course plus a general/platform-wide space
+  (`community.php`): posts, threaded replies, pin/lock/delete
+  moderation (Admin only). Post creation is rate-limited to 5/10min,
+  replies to 15/10min, both server-side and scoped to the poster's own
+  `user_id`. All content is HTML-escaped on render.
+
+### Administration
+- Student management (`admin-students.php`): search/filter, activate/
+  deactivate, edit, view a full profile (enrollments, progress,
+  unread-message count).
+- Course builder (`admin-course-builder.php`): categories, courses,
+  modules, lessons, video/subtitle/resource uploads, quiz builder,
+  per-entity translations.
+- Payment review (`admin.php` Payments tab): filter by status
+  (pending/approved/rejected/**failed**), approve/reject bank transfers
+  — online-provider payments can't be manually approved, only confirmed
+  by their webhook.
+- Announcements (global or per-course), messaging inbox (one
+  conversation per student), public contact-form inbox, account
+  verification queue, platform settings.
+
+---
+
+## 10. Architecture: Admin = the only Mentor
 
 There is a single staff role — `admin` — which is both the platform
 administrator **and** the only mentor/instructor. There is no separate
-`mentor` role and no way for a student to become one. Every course's
-instructor is always the Admin account. Students can only consume content
-and message the Admin/Mentor.
+`mentor` role. Every course's instructor is the Admin account; students
+consume content and message the Admin/Mentor.
 
-Upgrading an existing install? Run, in order:
-```bash
-mysql -u root -p nexas_academie < db/migrations/2026_08_11_lms_upgrade.sql
-mysql -u root -p nexas_academie < db/migrations/2026_08_12_security_notifications.sql
-mysql -u root -p nexas_academie < db/migrations/2026_08_12_contact_messages.sql
-mysql -u root -p nexas_academie < db/migrations/2026_08_13_rate_limiting.sql
-mysql -u root -p nexas_academie < db/migrations/2026_08_13_admin_security.sql
-```
-All five are additive/idempotent and never touch existing student data. A
-fresh install just needs `db/schema.sql` — it already includes everything.
+---
 
-## Demo accounts (seeded by schema.sql)
+## 11. Demo accounts (seeded by `schema.sql`)
 
 `db/schema.sql` seeds a demo Admin and two demo students with generated
-passwords — it never ships a fixed, published password. After running it,
-set the Admin's real password immediately:
+passwords — it never ships a fixed, published password. Set the
+Admin's real password immediately after installing:
 
 ```bash
 php -r "echo password_hash('YourNewStrongPassword!', PASSWORD_DEFAULT), PHP_EOL;"
@@ -192,151 +433,52 @@ WHERE email = 'admin@nexasacademie.com';
 
 Admin logs in and lands on `admin.php`. Students land on `dashboard.php`.
 
-### Forced password change
+---
 
-Any account with `users.must_change_password = 1` — the seeded Admin, and
-every account the Admin creates via the Users panel (which gets a random
-temp password shown once in the UI) — is redirected to
-`change-password.php` on every request until they set their own password
-there (current password + a new one meeting the strength check in
-`password_strength_error()` in `includes/auth.php`: 10+ characters, upper
-+ lower case, a digit, a special character). `attempt_login()` also
-self-heals any account still using a previously-published demo password
-by flagging it the moment that password is used to log in, regardless of
-which migrations an existing install has run.
+## 12. Database schema
 
-## What's wired to the database
+The schema covers, with foreign keys, indexes, and cascade rules
+reviewed for integrity (every table is InnoDB; content-tree deletes —
+course → module → lesson → progress/videos/quizzes — cascade, while
+references to a `users` row from someone else's content, like
+`created_by`/`reviewed_by`/`instructor_id`, `SET NULL` instead of
+deleting that content):
 
-- **Registration/Login/Logout** — real sessions, `password_hash()`, and
-  server-side role checks (`includes/auth.php`) on every admin page and API.
-  Session cookies are `HttpOnly` + `SameSite=Lax`, and `Secure` automatically
-  once served over HTTPS (`config.php`).
-- **API error handling** (`includes/errors.php`) — every `api/*.php`
-  catch block calls `api_error_response()` instead of echoing
-  `$e->getMessage()`: the full exception (message, file, line, user,
-  IP, URI, stack trace) is written server-side to `logs/php-error.log`
-  (blocked from the browser by `logs/.htaccess`), and the client only
-  ever receives a generic `"Une erreur est survenue. Veuillez réessayer
-  plus tard."` with an appropriate HTTP status code.
-- **CSRF protection** — every state-changing request carries a per-session
-  token (`includes/csrf.php`): classic forms embed it as a hidden field
-  (`csrf_field()`), and `js/main.js` attaches it as an `X-CSRF-Token` header
-  to every non-GET `fetch()` automatically via a `<meta name="csrf-token">`
-  tag present on every page. All 14 `api/*.php` POST handlers and every
-  classic form (`login.php`, `register.php`, `task.php`, `mentor-review.php`,
-  `contact.php`, `forgot-password.php`, `reset-password.php`) verify it.
-- **Login rate-limiting** (`includes/auth.php`) — failed attempts are
-  logged per email + IP in `login_attempts`; 5 failures within 15 minutes
-  locks further attempts out for 15 minutes.
-- **Register/password-reset rate-limiting** (`includes/auth.php`,
-  `action_attempts` table) — `rate_limit_check()`/`rate_limit_record()`
-  throttle `register.php` (6 attempts/hour per IP+email) and
-  `forgot-password.php` (4 requests/30min per IP+email), the same
-  email-or-IP-window pattern as login rate-limiting, guarding against
-  automated account creation and password-reset email bombing.
-- **Real e-mail verification** — registration sends a signed, single-use,
-  24h-expiring token (`email_verifications` table) to a `verify-email.php`
-  link that flips `users.email_verified`. The pre-existing admin manual
-  "account" verification queue is kept alongside it as a secondary
-  oversight step (not a replacement) — an admin can still see and approve
-  new signups from the Vérification tab.
-- **Password reset** — `forgot-password.php` (request) /
-  `reset-password.php` (set new password) using single-use, 1h-expiring
-  tokens (`password_resets`), hashed at rest. The request step always
-  shows the same generic success message regardless of whether the email
-  exists, to avoid leaking account existence.
-- **Notifications** — a lightweight `notifications` table gets a row when
-  a mentor reviews a submission, an admin approves/rejects a verification,
-  or a new message arrives (`includes/notifications.php`). A bell icon in
-  the topbar (`includes/notif-bell.php` + `js/notifications.js`) on
-  `admin.php`/`dashboard.php` shows the unread count, polls every 30s, and
-  lets you mark items read.
-- **Admin panel** (`admin.php`, `admin-course-builder.php`,
-  `admin-students.php`, `admin-messages.php` + `api/*.php`) — full course
-  management (categories → courses → modules → lessons), video/subtitle/
-  resource uploads, student management, messaging inbox, verification queue.
-- **Course structure** — Course → Module → Lesson → (video + multi-language
-  subtitles + resources), fully database-backed and editable in the admin
-  course builder.
-- **File uploads** (`includes/uploads.php`) — extension whitelist + real
-  content-type sniffing (never trusts the client-supplied extension),
-  size limits per file kind, random filenames, stored under
-  `/uploads/courses/{course_id}/{videos,subtitles,resources,thumbnails}/`.
-- **File delivery** (`files/serve.php`) — every download/stream is gated
-  server-side: the Admin can access anything, a student only if enrolled
-  in the course (and the lesson/resource is published/visible).
-- **Progress tracking** (`api/progress.php`, `includes/progress.php`) — a
-  lesson's "mark as completed" recomputes the course's `enrollments.progress_percent`
-  from real `lesson_progress` rows.
-- **Messaging** (`api/messages.php`, `messages.php`, `admin-messages.php`) —
-  every student has one conversation with the Admin/Mentor; questions can be
-  asked directly from a lesson page and carry course/lesson context; both
-  inboxes poll every 10s.
-- **Public contact form** (`contact.php`, `api/contact-messages.php`) — a
-  real form (name, e-mail, phone optional, subject, message) open to anyone,
-  logged in or not; every submission is saved to the `contact_messages`
-  table and surfaced in a "Formulaire de contact" tab on `admin-messages.php`
-  (mark read/replied, delete). Logged-in submissions also drop a copy into
-  the normal student ⇄ Admin inbox and trigger a notification.
-- **Course catalog search & filters** (`api/catalog.php`, `js/catalog.js`) —
-  the public homepage course grid (`index.php`) and the logged-in student's
-  "Découvrir d'autres cours" grid (`courses.php`) both query a public,
-  published-only catalog endpoint with search, category, level, and
-  price (free/paid) filters, sort, and a reset button — all combinable,
-  re-rendering without a page reload, responsive on mobile.
-- **Task submissions / mentor review** (`task.php`, `mentor-review.php`) —
-  unchanged workflow, now reviewed exclusively by the Admin, and the
-  reviewed student gets a notification.
-- **Certificates** (`certificate.php`) / **Progress** (`progress.php`) /
-  **Homepage course cards** (`index.php`) — all still database-backed as
-  before.
+`users`, `courses`, `categories`, `modules`, `lessons`, `lesson_videos`,
+`video_subtitles`, `resources`, `enrollments`, `lesson_progress`,
+`tasks`, `submissions`, `certificates`, `messages`, `notifications`,
+`announcements`, `contact_messages`, `email_verifications`,
+`password_resets`, `verifications`, `action_attempts`, `login_attempts`,
+`payment_settings`, `payments`, `payment_events`, `quizzes`,
+`quiz_questions`, `quiz_options`, `quiz_attempts`,
+`quiz_attempt_answers`, `community_posts`, `community_replies`, and the
+seven `*_translations` overlay tables from §8.
 
-## Known limitations (things not built out)
+`db/schema.sql` is kept in sync with every migration, so a fresh
+install via `schema.sql` alone always matches an existing install that
+has run every migration in order.
 
-- **Outgoing mail** is delivered via SMTP (`includes/mailer.php`) once
-  `SMTP_HOST` is set in `.env`; it falls back to PHP's `mail()` (needs a
-  local MTA) if not. Either way, without one properly configured, links
-  are written to the PHP error log instead of being emailed.
-- **Payments**: not implemented. `pricing.php` is still a display-only
-  page — no Stripe Checkout, `subscriptions` table, or webhook. Flagged as
-  a fast-follow rather than a launch blocker, since enrollment today is
-  free/manual (admin/self-enrollment via `api/enroll.php`). Wire this up
-  before charging real users.
-- The FR/EN/AR language switcher is client-side (`js/translations.js`) and
-  does not apply to database-sourced text (course titles/descriptions,
-  messages, etc.) — those are stored and rendered in whatever language the
-  Admin typed them in, since the schema doesn't store per-language content.
-  A `translations` key-value table or `title_fr/en/ar` columns would close
-  this gap; deferred as lower priority than the security/notification work.
-- Quizzes are not a separate graded engine — the existing task/submission
-  review flow (`task.php` → `mentor-review.php`) covers assignments;
-  course-specific Q&A happens via the lesson message thread.
-- Course reordering (modules/lessons) uses up/down buttons rather than
-  drag-and-drop, to keep the upload/validation code the focus.
-- The notification bell is wired into `admin.php` and `dashboard.php`
-  only; other student pages (`task.php`, `resources.php`, etc.) can adopt
-  it by including `includes/notif-bell.php` in their topbar and loading
-  `js/notifications.js`.
+---
 
-## Pre-launch checklist
+## 13. Pre-launch checklist
 
-Everything above is code-complete and tested. What's left is
-environment-specific and can only be done on your actual server/domain:
-
-- [ ] **Set the Admin's real password** before exposing the install to the
-      internet — see "Demo accounts" above. The account is also forced
-      through `change-password.php` on first login as a second line of
-      defense, but don't rely on that alone for a seeded/demo password.
-- [ ] Point DNS at your host and enable HTTPS (required for the session
-      cookie's `Secure` flag to activate, and for the `.htaccess` HTTPS
-      redirect block to be uncommented).
-- [ ] Set `DB_*`, `MAIL_FROM*`, `APP_BASE_URL`, and `APP_ENV=production`
-      as real environment variables (or a server-side `.env`, never
-      committed) — see `.env.example`.
+- [ ] Set the Admin's real password (§11) before exposing the install
+      to the internet.
+- [ ] Point DNS at your host and enable HTTPS — required for the
+      session cookie's `Secure` flag and for the `.htaccess` HTTPS
+      redirect block to be safely uncommented.
+- [ ] Set `DB_*`, `MAIL_FROM*`, `APP_BASE_URL`, `APP_ENV=production` as
+      real environment variables (never a committed `.env`).
 - [ ] Configure `SMTP_*` (or a local MTA) so verification/reset emails
-      actually deliver.
-- [ ] Confirm `upload_max_filesize`/`post_max_size` are actually raised on
-      your host (`.user.ini` only applies to PHP-FPM/CGI — see above).
-- [ ] Run `db/schema.sql` against your production database.
-- [ ] Payments (Stripe) and per-language database content are deferred —
-      only relevant if you need them before launch (see above).
+      actually deliver — test both flows once live.
+- [ ] If offering online payments, set `PAYMENT_PROVIDER` and the
+      matching provider credentials, then register the webhook URL
+      (`api/stripe-webhook.php` or `api/paypal-webhook.php`) with the
+      provider and confirm a test event round-trips correctly.
+- [ ] Confirm `upload_max_filesize`/`post_max_size` are actually raised
+      on your host (`.user.ini` only applies to PHP-FPM/CGI — see §4).
+- [ ] Run `db/schema.sql` (fresh install) or every file in
+      `db/migrations/` in order (existing install) against your
+      production database.
+- [ ] If you want Google login, register the OAuth client and set the
+      `GOOGLE_*` variables (§6).
