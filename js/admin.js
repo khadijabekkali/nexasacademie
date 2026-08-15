@@ -552,7 +552,7 @@
           ${p.note ? `<p class="text-low" style="font-size:12px;">${esc(p.note)}</p>` : ''}
           <div class="meta">
             <span>${esc(p.student_email)}</span><span>·</span><span>${new Date(p.created_at.replace(' ', 'T')).toLocaleDateString('fr-FR')}</span>
-            ${p.proof_file_path ? `<a href="files/serve.php?type=payment_proof&id=${p.id}" target="_blank" class="text-gold" style="margin-left:8px;">Voir la preuve ↗</a>` : ''}
+            ${p.has_proof ? `<a href="files/serve.php?type=payment_proof&id=${p.id}" target="_blank" class="text-gold" style="margin-left:8px;">Voir la preuve ↗</a>` : ''}
           </div>
           ${p.admin_feedback ? `<p class="text-low mt-8" style="font-size:12px;">Retour admin : ${esc(p.admin_feedback)}</p>` : ''}
         </div>

@@ -74,7 +74,7 @@ try {
             $status = $_GET['status'] ?? 'pending';
             $sql = 'SELECT p.id, p.amount, p.currency, p.reference, p.transfer_date, p.note, p.status, p.admin_feedback,
                            p.provider, p.provider_payment_id,
-                           p.created_at, p.reviewed_at, p.proof_file_path,
+                           p.created_at, p.reviewed_at, (p.proof_file_path IS NOT NULL) AS has_proof,
                            u.name AS student_name, u.email AS student_email,
                            c.title AS course_title, c.id AS course_id
                     FROM payments p
