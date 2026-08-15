@@ -61,6 +61,7 @@ $activeNav = 'progress';
             <button data-lang="ar">العربية</button>
           </div>
         </div>
+        <?php include __DIR__ . '/includes/notif-bell.php'; ?>
         <div class="user-chip"><div class="avatar"><?= htmlspecialchars($currentInitials) ?></div></div>
       </div>
     </div>
@@ -162,5 +163,6 @@ $activeNav = 'progress';
 <script src="js/translations.js"></script>
 <script src="js/i18n.js"></script>
 <script src="js/main.js"></script>
+<script src="js/notifications.js"></script>
 </body>
 </html>

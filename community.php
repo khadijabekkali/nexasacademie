@@ -187,6 +187,7 @@ if ($postId) {
   <div class="app-main">
     <div class="app-topbar">
       <div><h3 style="font-size:19px;">Communauté</h3></div>
+      <?php include __DIR__ . '/includes/notif-bell.php'; ?>
       <div class="user-chip"><div class="avatar"><?= htmlspecialchars($currentInitials) ?></div></div>
     </div>
 
@@ -326,5 +327,6 @@ if ($postId) {
 <script src="js/capacitor-bridge.js"></script>
 <script src="js/theme.js"></script>
 <script src="js/main.js"></script>
+<script src="js/notifications.js"></script>
 </body>
 </html>

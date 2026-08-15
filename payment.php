@@ -120,6 +120,7 @@ $activeNav = 'courses';
   <div class="app-main">
     <div class="app-topbar">
       <a href="course-overview.php?id=<?= (int) $courseId ?>" class="back-link"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m15 18-6-6 6-6"/></svg><span>Retour au cours</span></a>
+      <?php include __DIR__ . '/includes/notif-bell.php'; ?>
       <div class="user-chip"><div class="avatar"><?= htmlspecialchars($currentInitials) ?></div></div>
     </div>
 
@@ -223,6 +224,7 @@ $activeNav = 'courses';
 <script src="js/capacitor-bridge.js"></script>
 <script src="js/theme.js"></script>
 <script src="js/main.js"></script>
+<script src="js/notifications.js"></script>
 <script>
 document.getElementById('onlinePayBtn')?.addEventListener('click', async (e) => {
   const btn = e.target;

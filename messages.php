@@ -36,7 +36,7 @@ $activeNav = 'messages';
   <?php include __DIR__ . '/includes/student-nav.php'; ?>
 
   <div class="app-main">
-    <div class="app-topbar"><h2 style="font-size:18px; margin:0;">Messages</h2><div class="user-chip"><div class="avatar"><?= htmlspecialchars($currentInitials) ?></div></div></div>
+    <div class="app-topbar"><h2 style="font-size:18px; margin:0;">Messages</h2><div class="flex items-center gap-16"><?php include __DIR__ . '/includes/notif-bell.php'; ?><div class="user-chip"><div class="avatar"><?= htmlspecialchars($currentInitials) ?></div></div></div></div>
 
     <div class="app-body">
       <p style="font-size:13px; margin-bottom:16px;" class="text-low">Discutez directement avec l'Admin / Mentor de la plateforme — pour toute question sur un cours ou une leçon.</p>
@@ -55,6 +55,7 @@ $activeNav = 'messages';
 <script src="js/capacitor-bridge.js"></script>
 <script src="js/theme.js"></script>
 <script src="js/main.js"></script>
+<script src="js/notifications.js"></script>
 <script>
 function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
 function fmtTime(dateStr) {

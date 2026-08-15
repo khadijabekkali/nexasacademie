@@ -113,6 +113,7 @@ $activeNav = 'courses';
   <div class="app-main">
     <div class="app-topbar">
       <a href="course-overview.php?id=<?= $courseId ?>" class="back-link"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m15 18-6-6 6-6"/></svg><span>Retour au cours</span></a>
+      <?php include __DIR__ . '/includes/notif-bell.php'; ?>
       <div class="user-chip"><div class="avatar"><?= htmlspecialchars($currentInitials) ?></div></div>
     </div>
 
@@ -211,6 +212,7 @@ $activeNav = 'courses';
 <script src="js/translations.js"></script>
 <script src="js/i18n.js"></script>
 <script src="js/main.js"></script>
+<script src="js/notifications.js"></script>
 <script>
 function setSubtitleTrack(lang) {
   const video = document.getElementById('lessonVideo');

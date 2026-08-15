@@ -117,6 +117,7 @@ $activeNav = 'settings';
   <div class="app-main">
     <div class="app-topbar">
       <div><h3 style="font-size:19px;">Paramètres</h3></div>
+      <?php include __DIR__ . '/includes/notif-bell.php'; ?>
       <div class="user-chip"><div class="avatar"><?= htmlspecialchars($currentInitials) ?></div></div>
     </div>
 
@@ -186,6 +187,7 @@ $activeNav = 'settings';
 <script src="js/capacitor-bridge.js"></script>
 <script src="js/theme.js"></script>
 <script src="js/main.js"></script>
+<script src="js/notifications.js"></script>
 <script>
 // Preferred language chosen here becomes the default UI language on
 // next load — the existing client-side FR/EN/AR switcher already reads

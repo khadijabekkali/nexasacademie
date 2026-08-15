@@ -64,6 +64,7 @@ $activeNav = 'courses';
   <div class="app-main">
     <div class="app-topbar">
       <div class="search-box" style="width:340px;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg><span>Rechercher un cours...</span></div>
+      <?php include __DIR__ . '/includes/notif-bell.php'; ?>
       <div class="user-chip"><div class="avatar"><?= htmlspecialchars($currentInitials) ?></div></div>
     </div>
 
@@ -165,6 +166,7 @@ $activeNav = 'courses';
 <script src="js/translations.js"></script>
 <script src="js/i18n.js"></script>
 <script src="js/main.js"></script>
+<script src="js/notifications.js"></script>
 <script>
 async function enrollCourse(id, btn) {
   btn.disabled = true; btn.textContent = '...';
