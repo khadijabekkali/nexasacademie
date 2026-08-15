@@ -156,6 +156,47 @@ CREATE TABLE IF NOT EXISTS resources (
   FOREIGN KEY (lesson_id) REFERENCES lessons(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- Multilingual content overlay tables. Base columns above (courses.title,
+-- lessons.content, ...) remain the single source of default-language
+-- content — a row here is only needed for a language an Admin has
+-- actually translated. Resolution: requested language row -> English
+-- row -> base column (see includes/i18n_content.php resolve_translation()).
+CREATE TABLE IF NOT EXISTS course_translations (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  course_id INT NOT NULL,
+  language_code ENUM('en','fr','ar') NOT NULL,
+  title VARCHAR(200) DEFAULT NULL,
+  short_description VARCHAR(400) DEFAULT NULL,
+  full_description TEXT,
+  objectives TEXT,
+  requirements TEXT,
+  learn_outcomes TEXT,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_course_translations (course_id, language_code),
+  FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS module_translations (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  module_id INT NOT NULL,
+  language_code ENUM('en','fr','ar') NOT NULL,
+  title VARCHAR(200) DEFAULT NULL,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_module_translations (module_id, language_code),
+  FOREIGN KEY (module_id) REFERENCES modules(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS lesson_translations (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  lesson_id INT NOT NULL,
+  language_code ENUM('en','fr','ar') NOT NULL,
+  title VARCHAR(200) DEFAULT NULL,
+  content TEXT,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_lesson_translations (lesson_id, language_code),
+  FOREIGN KEY (lesson_id) REFERENCES lessons(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- =====================================================================
 -- 3. Enrollment / progress / tasks / certificates
 -- =====================================================================
@@ -267,6 +308,16 @@ CREATE TABLE IF NOT EXISTS announcements (
   FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS announcement_translations (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  announcement_id INT NOT NULL,
+  language_code ENUM('en','fr','ar') NOT NULL,
+  title VARCHAR(200) DEFAULT NULL,
+  body TEXT,
+  UNIQUE KEY uq_announcement_translations (announcement_id, language_code),
+  FOREIGN KEY (announcement_id) REFERENCES announcements(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- Public "Contact us" form (contact.php) — open to anyone, logged in or not.
 CREATE TABLE IF NOT EXISTS contact_messages (
   id INT AUTO_INCREMENT PRIMARY KEY,
@@ -371,17 +422,37 @@ CREATE TABLE IF NOT EXISTS payments (
   note TEXT,
   proof_file_path VARCHAR(500) DEFAULT NULL,
   proof_original_name VARCHAR(255) DEFAULT NULL,
-  status ENUM('pending','approved','rejected') NOT NULL DEFAULT 'pending',
+  status ENUM('pending','approved','rejected','failed') NOT NULL DEFAULT 'pending',
   admin_feedback TEXT,
   reviewed_by INT DEFAULT NULL,
   reviewed_at DATETIME DEFAULT NULL,
+  provider VARCHAR(20) NOT NULL DEFAULT 'bank_transfer',
+  provider_payment_id VARCHAR(191) DEFAULT NULL,
+  currency VARCHAR(3) NOT NULL DEFAULT 'MAD',
+  idempotency_key VARCHAR(191) DEFAULT NULL,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   KEY idx_payments_status (status),
   KEY idx_payments_user (user_id),
   KEY idx_payments_course (course_id),
+  UNIQUE KEY uq_payments_provider_ref (provider, provider_payment_id),
+  UNIQUE KEY uq_payments_idempotency (idempotency_key),
   FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
   FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE CASCADE,
   FOREIGN KEY (reviewed_by) REFERENCES users(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Every provider webhook/callback event, stored for idempotency (never
+-- process the same provider event id twice) and audit.
+CREATE TABLE IF NOT EXISTS payment_events (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  provider VARCHAR(20) NOT NULL,
+  event_id VARCHAR(191) NOT NULL,
+  payment_id INT DEFAULT NULL,
+  event_type VARCHAR(60) DEFAULT NULL,
+  raw_payload TEXT,
+  processed_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_payment_events (provider, event_id),
+  FOREIGN KEY (payment_id) REFERENCES payments(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- =====================================================================
@@ -425,6 +496,36 @@ CREATE TABLE IF NOT EXISTS quiz_options (
   is_correct TINYINT(1) NOT NULL DEFAULT 0,
   position INT NOT NULL DEFAULT 0,
   FOREIGN KEY (question_id) REFERENCES quiz_questions(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS quiz_translations (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  quiz_id INT NOT NULL,
+  language_code ENUM('en','fr','ar') NOT NULL,
+  title VARCHAR(200) DEFAULT NULL,
+  description TEXT,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_quiz_translations (quiz_id, language_code),
+  FOREIGN KEY (quiz_id) REFERENCES quizzes(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS quiz_question_translations (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  question_id INT NOT NULL,
+  language_code ENUM('en','fr','ar') NOT NULL,
+  question_text TEXT,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_quiz_question_translations (question_id, language_code),
+  FOREIGN KEY (question_id) REFERENCES quiz_questions(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS quiz_option_translations (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  option_id INT NOT NULL,
+  language_code ENUM('en','fr','ar') NOT NULL,
+  option_text VARCHAR(500) DEFAULT NULL,
+  UNIQUE KEY uq_quiz_option_translations (option_id, language_code),
+  FOREIGN KEY (option_id) REFERENCES quiz_options(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS quiz_attempts (

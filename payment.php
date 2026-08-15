@@ -4,6 +4,7 @@ require_once __DIR__ . '/includes/auth.php';
 require_once __DIR__ . '/includes/csrf.php';
 require_once __DIR__ . '/includes/uploads.php';
 require_once __DIR__ . '/includes/notifications.php';
+require_once __DIR__ . '/includes/payments.php';
 
 $currentUser = require_login();
 $currentInitials = user_initials($currentUser['name']);
@@ -73,6 +74,25 @@ $latestStmt = $pdo->prepare('SELECT * FROM payments WHERE user_id = ? AND course
 $latestStmt->execute([$currentUser['id'], $courseId]);
 $latest = $latestStmt->fetch();
 
+$onlineProvider = active_online_provider();
+
+// Returning from Stripe/PayPal after checkout. The redirect itself
+// proves nothing — only the actual payment row (updated exclusively by
+// the provider's webhook) reflects reality, so we just read it back.
+$checkoutReturn = $_GET['checkout'] ?? '';
+$checkoutPayment = null;
+if ($checkoutReturn && !empty($_GET['payment_id'])) {
+    $cp = $pdo->prepare('SELECT status, provider FROM payments WHERE id = ? AND user_id = ? AND course_id = ?');
+    $cp->execute([(int) $_GET['payment_id'], $currentUser['id'], $courseId]);
+    $checkoutPayment = $cp->fetch();
+    // The webhook may have already confirmed it by the time the
+    // browser gets here — if so, just go straight to the course.
+    if ($checkoutPayment && $checkoutPayment['status'] === 'approved') {
+        header('Location: course-overview.php?id=' . $courseId);
+        exit;
+    }
+}
+
 $activeNav = 'courses';
 ?>
 <!DOCTYPE html>
@@ -104,10 +124,22 @@ $activeNav = 'courses';
     </div>
 
     <div class="app-body">
-      <h2 style="font-size:22px; margin-bottom:4px;">Virement bancaire — <?= htmlspecialchars($course['title']) ?></h2>
+      <h2 style="font-size:22px; margin-bottom:4px;">Paiement — <?= htmlspecialchars($course['title']) ?></h2>
       <p style="font-size:13.5px; margin-bottom:22px;">Montant : <strong><?= number_format((float) $course['price'], 2) ?> MAD</strong></p>
 
-      <?php if ($latest && $latest['status'] === 'pending'): ?>
+      <?php if ($checkoutPayment && $checkoutReturn === 'success' && $checkoutPayment['status'] === 'pending'): ?>
+        <div class="card card-pad" style="max-width:600px;">
+          <span class="badge badge-gold">Confirmation en cours</span>
+          <p style="font-size:13.5px; margin:14px 0;">Nous confirmons votre paiement auprès de <?= htmlspecialchars($checkoutPayment['provider'] === 'stripe' ? 'Stripe' : 'PayPal') ?> — cela ne prend généralement que quelques secondes. Rechargez cette page dans un instant, ou attendez la notification de confirmation.</p>
+          <a href="payment.php?course_id=<?= (int) $courseId ?>" class="btn btn-ghost btn-sm">Actualiser</a>
+        </div>
+      <?php elseif ($checkoutReturn === 'cancel'): ?>
+        <div style="background:rgba(239,106,106,.12); border:1px solid rgba(239,106,106,.35); color:var(--red); border-radius:9px; padding:11px 14px; font-size:13px; margin-bottom:18px; max-width:600px;">
+          Paiement annulé. Vous pouvez réessayer ci-dessous.
+        </div>
+      <?php endif; ?>
+
+      <?php if ($latest && $latest['status'] === 'pending' && $latest['provider'] === 'bank_transfer'): ?>
         <div class="card card-pad" style="max-width:600px;">
           <span class="badge badge-gold">En attente de vérification</span>
           <p style="font-size:13.5px; margin:14px 0;">Votre paiement a été soumis le <?= htmlspecialchars(date('d/m/Y à H:i', strtotime($latest['created_at']))) ?> et sera vérifié par l'Admin/Mentor prochainement. Vous recevrez une notification dès qu'il sera traité.</p>
@@ -131,6 +163,16 @@ $activeNav = 'courses';
           <div style="background:rgba(239,106,106,.12); border:1px solid rgba(239,106,106,.35); color:var(--red); border-radius:9px; padding:11px 14px; font-size:13px; margin-bottom:18px; max-width:600px;">
             <?= htmlspecialchars($error) ?>
           </div>
+        <?php endif; ?>
+
+        <?php if ($onlineProvider): ?>
+          <div class="card card-pad mb-24" style="max-width:600px;">
+            <span class="eyebrow">Paiement en ligne (rapide)</span>
+            <p style="font-size:13px; margin:10px 0 14px;">Payez immédiatement par <?= $onlineProvider === 'stripe' ? 'carte bancaire (Stripe)' : 'PayPal' ?> — l'inscription est activée automatiquement dès la confirmation du paiement.</p>
+            <div id="onlinePayError" style="display:none; background:rgba(239,106,106,.12); border:1px solid rgba(239,106,106,.35); color:var(--red); border-radius:9px; padding:11px 14px; font-size:13px; margin-bottom:12px;"></div>
+            <button type="button" class="btn btn-gold btn-block" id="onlinePayBtn"><?= $onlineProvider === 'stripe' ? 'Payer par carte' : 'Payer avec PayPal' ?></button>
+          </div>
+          <div class="auth-divider" style="max-width:600px; margin-bottom:22px;">ou par virement bancaire</div>
         <?php endif; ?>
 
         <div class="pay-shell">
@@ -181,5 +223,32 @@ $activeNav = 'courses';
 <script src="js/capacitor-bridge.js"></script>
 <script src="js/theme.js"></script>
 <script src="js/main.js"></script>
+<script>
+document.getElementById('onlinePayBtn')?.addEventListener('click', async (e) => {
+  const btn = e.target;
+  const errBox = document.getElementById('onlinePayError');
+  errBox.style.display = 'none';
+  btn.disabled = true;
+  btn.textContent = 'Redirection...';
+  const fd = new FormData();
+  fd.append('action', 'create_checkout');
+  fd.append('course_id', <?= (int) $courseId ?>);
+  try {
+    const res = await fetch('api/payments.php', { method: 'POST', body: fd });
+    const data = await res.json();
+    if (data.ok && data.redirect) {
+      window.location.href = data.redirect;
+      return;
+    }
+    errBox.textContent = data.error || 'Une erreur est survenue.';
+    errBox.style.display = 'block';
+  } catch (err) {
+    errBox.textContent = 'Une erreur est survenue. Veuillez réessayer.';
+    errBox.style.display = 'block';
+  }
+  btn.disabled = false;
+  btn.textContent = '<?= $onlineProvider === 'stripe' ? 'Payer par carte' : 'Payer avec PayPal' ?>';
+});
+</script>
 </body>
 </html>

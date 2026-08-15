@@ -19,6 +19,8 @@
  * except the opaque authorization `code` and the `state` CSRF nonce.
  */
 
+require_once __DIR__ . '/http_client.php';
+
 define('GOOGLE_CLIENT_ID', getenv('GOOGLE_CLIENT_ID') ?: '');
 define('GOOGLE_CLIENT_SECRET', getenv('GOOGLE_CLIENT_SECRET') ?: '');
 
@@ -74,66 +76,10 @@ function google_oauth_authorize_url(string $state): string
     return 'https://accounts.google.com/o/oauth2/v2/auth?' . http_build_query($params);
 }
 
-/** POSTs form-encoded data to a URL and returns the decoded JSON body, or null on any failure. */
-function oauth_http_post_json(string $url, array $fields, array $extraHeaders = []): ?array
-{
-    $body = http_build_query($fields);
-    $context = stream_context_create([
-        'http' => [
-            'method' => 'POST',
-            'header' => implode("\r\n", array_merge(
-                ['Content-Type: application/x-www-form-urlencoded', 'Content-Length: ' . strlen($body)],
-                $extraHeaders
-            )),
-            'content' => $body,
-            'timeout' => 15,
-            'ignore_errors' => true,
-        ],
-    ]);
-    $response = @file_get_contents($url, false, $context);
-    $status = google_oauth_last_status($http_response_header ?? []);
-    if ($response === false || $status !== 200) {
-        return null;
-    }
-    $data = json_decode($response, true);
-    return is_array($data) ? $data : null;
-}
-
-/** GETs a URL with extra headers and returns the decoded JSON body, or null on any failure. */
-function oauth_http_get_json(string $url, array $extraHeaders = []): ?array
-{
-    $context = stream_context_create([
-        'http' => [
-            'method' => 'GET',
-            'header' => implode("\r\n", $extraHeaders),
-            'timeout' => 15,
-            'ignore_errors' => true,
-        ],
-    ]);
-    $response = @file_get_contents($url, false, $context);
-    $status = google_oauth_last_status($http_response_header ?? []);
-    if ($response === false || $status !== 200) {
-        return null;
-    }
-    $data = json_decode($response, true);
-    return is_array($data) ? $data : null;
-}
-
-/** Extracts the HTTP status code from PHP's $http_response_header array. */
-function google_oauth_last_status(array $headers): int
-{
-    foreach ($headers as $line) {
-        if (preg_match('#^HTTP/\S+\s+(\d+)#', $line, $m)) {
-            return (int) $m[1];
-        }
-    }
-    return 0;
-}
-
 /** Exchanges an authorization code for tokens. Returns the token response or null on failure. */
 function google_oauth_exchange_code(string $code): ?array
 {
-    $data = oauth_http_post_json('https://oauth2.googleapis.com/token', [
+    $data = http_post_json('https://oauth2.googleapis.com/token', [
         'code' => $code,
         'client_id' => GOOGLE_CLIENT_ID,
         'client_secret' => GOOGLE_CLIENT_SECRET,
@@ -150,7 +96,7 @@ function google_oauth_exchange_code(string $code): ?array
  */
 function google_oauth_fetch_userinfo(string $accessToken): ?array
 {
-    $data = oauth_http_get_json(
+    $data = http_get_json(
         'https://www.googleapis.com/oauth2/v3/userinfo',
         ['Authorization: Bearer ' . $accessToken]
     );

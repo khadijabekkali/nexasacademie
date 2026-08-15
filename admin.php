@@ -251,6 +251,7 @@ $adminRoleLabel = 'Administrateur / Mentor';
           <button class="verify-tab active" onclick="AdminPanel.setPaymentFilter('pending', this)">En attente</button>
           <button class="verify-tab" onclick="AdminPanel.setPaymentFilter('approved', this)">Approuvés</button>
           <button class="verify-tab" onclick="AdminPanel.setPaymentFilter('rejected', this)">Refusés</button>
+          <button class="verify-tab" onclick="AdminPanel.setPaymentFilter('failed', this)">Échoués</button>
           <button class="verify-tab" onclick="AdminPanel.setPaymentFilter('all', this)">Tous</button>
         </div>
 

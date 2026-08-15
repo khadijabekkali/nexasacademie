@@ -540,12 +540,15 @@
   function renderPaymentsList() {
     const el = document.getElementById('paymentsList');
     if (!el) return;
+    const providerLabel = { bank_transfer: 'Virement bancaire', stripe: 'Stripe', paypal: 'PayPal' };
+    const statusLabel = { pending: 'En attente', approved: 'Approuvé', rejected: 'Refusé', failed: 'Échoué' };
+    const statusPillClass = { approved: 'verified', rejected: 'rejected', failed: 'rejected' };
     el.innerHTML = payments.map(p => `
       <div class="verify-card" id="payment-${p.id}">
         <div class="v-icon" style="background:rgba(242,169,59,.14); color:var(--gold);"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/></svg></div>
         <div class="grow">
-          <h5>${esc(p.student_name)} — ${esc(p.course_title)}</h5>
-          <p>${Number(p.amount).toFixed(2)} MAD · Référence : ${esc(p.reference || '—')} · Date : ${esc(p.transfer_date || '—')}</p>
+          <h5>${esc(p.student_name)} — ${esc(p.course_title)} <span class="badge badge-mid" style="font-size:10px;">${esc(providerLabel[p.provider] || p.provider)}</span></h5>
+          <p>${Number(p.amount).toFixed(2)} ${esc(p.currency || 'MAD')} · Référence : ${esc(p.reference || p.provider_payment_id || '—')} · Date : ${esc(p.transfer_date || '—')}</p>
           ${p.note ? `<p class="text-low" style="font-size:12px;">${esc(p.note)}</p>` : ''}
           <div class="meta">
             <span>${esc(p.student_email)}</span><span>·</span><span>${new Date(p.created_at.replace(' ', 'T')).toLocaleDateString('fr-FR')}</span>
@@ -553,7 +556,7 @@
           </div>
           ${p.admin_feedback ? `<p class="text-low mt-8" style="font-size:12px;">Retour admin : ${esc(p.admin_feedback)}</p>` : ''}
         </div>
-        ${p.status === 'pending' ? `
+        ${p.status === 'pending' && p.provider === 'bank_transfer' ? `
         <div class="verify-actions">
           <button class="btn-approve" onclick="AdminPanel.reviewPayment(${p.id}, 'approved')">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6 9 17l-5-5"/></svg>Approuver
@@ -561,7 +564,9 @@
           <button class="btn-reject" onclick="AdminPanel.reviewPayment(${p.id}, 'rejected')">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M18 6 6 18M6 6l12 12"/></svg>Refuser
           </button>
-        </div>` : `<span class="status-pill ${p.status === 'approved' ? 'verified' : 'rejected'}">${p.status === 'approved' ? 'Approuvé' : 'Refusé'}</span>`}
+        </div>` : p.status === 'pending'
+          ? `<span class="status-pill pending">En attente de confirmation (${esc(providerLabel[p.provider] || p.provider)})</span>`
+          : `<span class="status-pill ${statusPillClass[p.status] || ''}">${esc(statusLabel[p.status] || p.status)}</span>`}
       </div>
     `).join('') || `<div class="empty-state"><p>Aucun paiement à afficher ici.</p></div>`;
   }
