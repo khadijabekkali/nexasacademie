@@ -54,10 +54,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             } elseif ($post['course_id'] && !$isAdmin && !is_enrolled($currentUser['id'], (int) $post['course_id'])) {
                 $formError = 'Accès refusé.';
             } else {
-                $ins = $pdo->prepare('INSERT INTO community_replies (post_id, user_id, body) VALUES (?,?,?)');
-                $ins->execute([$pid, $currentUser['id'], $body]);
-                header('Location: community.php?id=' . $pid);
-                exit;
+                $recentReplyStmt = $pdo->prepare('SELECT COUNT(*) FROM community_replies WHERE user_id = ? AND created_at > (NOW() - INTERVAL 10 MINUTE)');
+                $recentReplyStmt->execute([$currentUser['id']]);
+                if (!$isAdmin && (int) $recentReplyStmt->fetchColumn() >= 15) {
+                    $formError = 'Trop de réponses récentes. Merci de patienter avant de publier à nouveau.';
+                } else {
+                    $ins = $pdo->prepare('INSERT INTO community_replies (post_id, user_id, body) VALUES (?,?,?)');
+                    $ins->execute([$pid, $currentUser['id'], $body]);
+                    header('Location: community.php?id=' . $pid);
+                    exit;
+                }
             }
         } elseif ($isAdmin && in_array($formAction, ['pin', 'unpin', 'lock', 'unlock', 'delete_post', 'delete_reply'], true)) {
             $id = (int) ($_POST['id'] ?? 0);
