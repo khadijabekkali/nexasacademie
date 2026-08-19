@@ -107,7 +107,7 @@ function categoryFallback(string $cat): array
 
       <div class="hero-visual">
         <div class="hero-photo-card">
-          <img src="https://picsum.photos/seed/nexas-desk-laptop-scene/800/640" alt="Nexas Académie" loading="lazy">
+          <img src="converted.png" alt="Nexas Académie" loading="lazy">
         </div>
         <div class="hero-float hf1">
           <div class="fc-icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z"/></svg></div>

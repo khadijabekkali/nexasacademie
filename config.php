@@ -28,9 +28,9 @@ if (is_file($envFile)) {
 }
 
 define('DB_HOST', getenv('DB_HOST') ?: 'localhost');
-define('DB_NAME', getenv('DB_NAME') ?: 'nexas_academie');
-define('DB_USER', getenv('DB_USER') ?: 'nexas_user');
-define('DB_PASS', getenv('DB_PASS') ?: 'nexas_pass_2026');
+define('DB_NAME', getenv('DB_NAME') ?: 'nexabown_nexas_academie');
+define('DB_USER', getenv('DB_USER') ?: 'nexabown_nexas_user');
+define('DB_PASS', getenv('DB_PASS') ?: 'ayyoub1nexas');
 define('DB_CHARSET', 'utf8mb4');
 
 // Used by includes/mailer.php (verification / password-reset emails).
